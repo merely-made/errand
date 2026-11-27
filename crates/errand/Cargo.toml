@@ -32,7 +32,7 @@ serve = [
 
 [dependencies]
 url = "2.5"
-quick-xml = "0.39"
+quick-xml = "0.42"
 tracing = "0.1"
 
 [dependencies.guppy-protocol]

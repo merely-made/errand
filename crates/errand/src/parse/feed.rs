@@ -24,6 +24,7 @@
 
 use quick_xml::Reader;
 use quick_xml::escape::unescape;
+use quick_xml::XmlVersion;
 use quick_xml::events::Event;
 
 /// A parsed feed: channel-level metadata plus entries, flavour-neutral.
@@ -123,19 +124,19 @@ pub fn parse(body: &str) -> Result<Feed, FeedError> {
                 state.inspect_element(&qualified, &local, element_attributes(&e));
             }
             Ok(Event::Text(t)) => {
-                let raw = std::str::from_utf8(t.as_ref()).map_err(err)?;
+                let raw: &str = t.as_ref();
                 let unescaped = unescape(raw).map_err(err)?.into_owned();
                 state.append_text(&unescaped);
             }
             Ok(Event::GeneralRef(r)) => {
-                // quick-xml 0.39 emits entity references as their own event,
+                // quick-xml emits entity references as their own event,
                 // split out of surrounding Text. Resolve and append.
-                let name = std::str::from_utf8(r.as_ref()).map_err(err)?;
+                let name: &str = r.as_ref();
                 let unescaped = unescape(&format!("&{name};")).map_err(err)?.into_owned();
                 state.append_text(&unescaped);
             }
             Ok(Event::CData(c)) => {
-                let raw = std::str::from_utf8(c.as_ref()).map_err(err)?;
+                let raw: &str = c.as_ref();
                 state.append_text(raw);
             }
             Ok(Event::End(e)) => {
@@ -434,13 +435,12 @@ impl State {
     }
 }
 
-fn local_name(qualified: &[u8]) -> String {
-    let s = std::str::from_utf8(qualified).unwrap_or("");
-    s.rsplit(':').next().unwrap_or(s).to_string()
+fn local_name(qualified: &str) -> String {
+    qualified.rsplit(':').next().unwrap_or(qualified).to_string()
 }
 
-fn qualified_name(qualified: &[u8]) -> String {
-    std::str::from_utf8(qualified).unwrap_or("").to_string()
+fn qualified_name(qualified: &str) -> String {
+    qualified.to_string()
 }
 
 fn element_attributes(element: &quick_xml::events::BytesStart<'_>) -> Vec<(String, String)> {
@@ -448,10 +448,11 @@ fn element_attributes(element: &quick_xml::events::BytesStart<'_>) -> Vec<(Strin
         .attributes()
         .flatten()
         .filter_map(|attribute| {
-            let key = std::str::from_utf8(attribute.key.local_name().as_ref())
+            let key = attribute.key.local_name().as_ref().to_string();
+            let value = attribute
+                .normalized_value(XmlVersion::Implicit1_0)
                 .ok()?
-                .to_string();
-            let value = attribute.unescape_value().ok()?.into_owned();
+                .into_owned();
             (!value.is_empty()).then_some((key, value))
         })
         .collect()
