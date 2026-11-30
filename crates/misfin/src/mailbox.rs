@@ -21,7 +21,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use redb::{Database, MultimapTableDefinition, ReadableTable, TableDefinition};
+use redb::{Database, MultimapTableDefinition, ReadableDatabase, ReadableTable, TableDefinition};
 use serde::{Deserialize, Serialize};
 
 use crate::{MisfinAddress, MisfinSender, MisfinServerError};
