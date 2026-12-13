@@ -4,7 +4,7 @@
 
 [[duplicate]]
 crate = "getrandom"
-copies = ["0.2.17 from crates.io", "0.4.3 from crates.io"]
+copies = ["0.2.17 from crates.io", "0.4.4 from crates.io"]
 holders = [
   { holds = "0.2.17", holder = "ring 0.17.14", class = "latest" },
 ]
@@ -16,7 +16,6 @@ holders = [
   { holds = "2.0.119", holder = "asn1-rs-derive 0.6.0", class = "still needs it", newer = "0.7.0" },
   { holds = "2.0.119", holder = "asn1-rs-impl 0.2.0", class = "still needs it", newer = "0.3.0" },
   { holds = "2.0.119", holder = "synstructure 0.13.2", class = "goes with it" },
-  { holds = "2.0.119", holder = "tracing-attributes 0.1.31", class = "latest" },
 ]
 
 [[duplicate]]
