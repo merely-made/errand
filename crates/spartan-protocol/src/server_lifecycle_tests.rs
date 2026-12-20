@@ -1,5 +1,3 @@
-//! Native connection admission and joined-shutdown checks for Spartan.
-
 use std::future;
 use std::io;
 use std::sync::{
@@ -95,8 +93,6 @@ async fn queued_upload_keeps_native_request_and_exact_response_through_grace() {
         },
     ));
 
-    // Spartan's request carries a host, path, declared byte count, and the
-    // complete upload body before the handler is called.
     let mut first = tokio::net::TcpStream::connect(address).await.unwrap();
     first
         .write_all(b"upload.example /guestbook 5\r\nhello")

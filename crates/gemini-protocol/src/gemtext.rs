@@ -1,48 +1,20 @@
-//! Gemtext line parser — Gemini's `text/gemini` grammar.
-//!
-//! Line-oriented: each line's prefix decides its kind, so the AST is a flat list
-//! of [`GemLine`] (the shape Lagrange's `GmDocument` and Geopard's line model both
-//! use). Grouping decisions — consecutive `* ` items into one list, consecutive
-//! `> ` lines into one quote, runs of plain text into a paragraph — are left to the
-//! consumer, because they belong to the consumer's model (a native viewer renders
-//! line by line; a notes engine groups into blocks). The one piece of state the
-//! grammar itself owns is the preformatted fence, which spans lines.
-//!
-//! Spec: <https://geminiprotocol.net/docs/specification.gmi>.
-
-/// One classified gemtext line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GemLine {
-    /// `# ` / `## ` / `### ` heading (level 1–3); `text` is trimmed.
     Heading { level: u8, text: String },
-    /// A non-prefixed, non-blank text line (paragraph fodder, verbatim).
     Text(String),
-    /// `=> url [label]`. `label` is empty when the line carried only a URL.
-    /// A bare `=>` with no URL is dropped (it has no meaning and no target).
     Link { url: String, label: String },
-    /// `* ` list item; `text` is trimmed.
     Item(String),
-    /// `> ` quote line; `text` is trimmed.
     Quote(String),
-    /// A ```` ``` ````-fenced preformatted block. `alt` is the text after the
-    /// opening fence (a language / alt hint), `text` the verbatim body including
-    /// trailing newlines. An unterminated fence runs to end of input.
     Pre { alt: Option<String>, text: String },
-    /// A blank line. A consumer flushes a paragraph on it; list/quote runs
-    /// conventionally survive a single blank.
     Blank,
 }
 
-/// Parse `body` into gemtext lines, in source order.
 pub fn parse(body: &str) -> Vec<GemLine> {
     let mut out = Vec::new();
-    // `Some((alt, collected))` while inside a preformatted block.
     let mut pre: Option<(Option<String>, String)> = None;
 
     for line in body.lines() {
         if let Some((_, text)) = pre.as_mut() {
-            // Inside a fence: a line starting with ``` closes it; everything else
-            // is captured verbatim (so `=>`, `#`, etc. inside stay literal).
             if line.starts_with("```") {
                 let (alt, text) = pre.take().expect("inside a preformatted block");
                 out.push(GemLine::Pre { alt, text });
@@ -85,16 +57,12 @@ pub fn parse(body: &str) -> Vec<GemLine> {
         }
     }
 
-    // An unterminated fence flushes what it captured.
     if let Some((alt, text)) = pre.take() {
         out.push(GemLine::Pre { alt, text });
     }
     out
 }
 
-/// Parse the text after `=>` into a [`GemLine::Link`], or `None` for a bare `=>`.
-/// The URL is the first whitespace-delimited token; the remainder (trimmed) is the
-/// label.
 fn parse_link(rest: &str) -> Option<GemLine> {
     let rest = rest.trim_start();
     if rest.is_empty() {

@@ -1,32 +1,15 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A [`Source`] over a directory of files: the self-serve case.
-//!
-//! This is the capsule, the gopherhole, the `.plan` — one author, a directory,
-//! served. No coordination machinery, because a single-author publication has
-//! no coordination problem. The moot projection is the *other* implementation
-//! of the same trait, and it is where authority lives.
-
 use std::path::{Component, Path, PathBuf};
 
 use super::{Entry, EntryKind, Item, Listing, Source, SourceRequest};
 
-/// Serve a directory tree.
 #[derive(Clone, Debug)]
 pub struct Directory {
     root: PathBuf,
-    /// Filenames tried, in order, when a request lands on a directory.
     index_names: Vec<String>,
-    /// Whether a directory with no index file is listed rather than refused.
     pub list_directories: bool,
 }
 
 impl Directory {
-    /// Serve `root`, with the usual index names and directory listing on.
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self {
             root: root.into(),
@@ -40,33 +23,21 @@ impl Directory {
         }
     }
 
-    /// Replace the index filenames tried for a directory request.
     pub fn with_index_names(mut self, names: impl IntoIterator<Item = String>) -> Self {
         self.index_names = names.into_iter().collect();
         self
     }
 
-    /// Resolve a request path to a path inside the root, or `None` if it
-    /// escapes.
-    ///
-    /// The guard is structural rather than textual: the path is walked
-    /// component by component and any `..` pops, so a request can never name
-    /// anything above the root however it is spelled or encoded. Comparing
-    /// canonicalized strings instead would be a race and would follow symlinks
-    /// out of the tree.
     fn resolve(&self, request_path: &str) -> Option<PathBuf> {
         let mut safe = PathBuf::new();
         for component in Path::new(request_path).components() {
             match component {
                 Component::Normal(part) => safe.push(part),
                 Component::ParentDir => {
-                    // Refuse rather than clamp: a request that climbs out is a
-                    // request we should not quietly reinterpret.
                     if !safe.pop() {
                         return None;
                     }
                 }
-                // Leading `/`, `.`, and Windows prefixes carry no meaning here.
                 Component::RootDir | Component::CurDir => {}
                 Component::Prefix(_) => return None,
             }
@@ -92,7 +63,6 @@ impl Source for Directory {
             return None;
         }
 
-        // A directory: try its index files before listing it.
         for name in &self.index_names {
             let candidate = path.join(name);
             if let Ok(body) = tokio::fs::read(&candidate).await {
@@ -110,16 +80,12 @@ impl Source for Directory {
     }
 }
 
-/// Build a listing for a directory, sorted with directories first so a reader
-/// meets structure before leaves.
 async fn listing(path: &Path, request_path: &str) -> Option<Listing> {
     let mut read = tokio::fs::read_dir(path).await.ok()?;
     let mut entries = Vec::new();
 
     while let Ok(Some(item)) = read.next_entry().await {
         let name = item.file_name().to_string_lossy().to_string();
-        // Dotfiles are not published. A capsule author who wants one served
-        // can name it without the dot.
         if name.starts_with('.') {
             continue;
         }
@@ -154,7 +120,6 @@ async fn listing(path: &Path, request_path: &str) -> Option<Listing> {
     })
 }
 
-/// Join a request path and a child name, keeping exactly one separator.
 fn join_request_path(base: &str, name: &str, is_dir: bool) -> String {
     let mut out = String::from(base);
     if !out.ends_with('/') {
@@ -167,9 +132,6 @@ fn join_request_path(base: &str, name: &str, is_dir: bool) -> String {
     out
 }
 
-/// A MIME type from a file extension. Deliberately short: this is the set the
-/// small web actually carries, and an unknown extension is opaque bytes rather
-/// than a guess.
 pub fn mime_for(path: &Path) -> &'static str {
     match extension(path).as_deref() {
         Some("gmi") | Some("gemini") => "text/gemini",
@@ -184,7 +146,6 @@ pub fn mime_for(path: &Path) -> &'static str {
     }
 }
 
-/// The coarse entry kind for a filename, for protocols that carry item types.
 fn kind_for(path: &Path) -> EntryKind {
     match mime_for(path) {
         m if m.starts_with("text/") => EntryKind::Text,
@@ -229,7 +190,6 @@ mod tests {
 
     #[test]
     fn traversal_is_refused_however_it_is_spelled() {
-        // The whole point of the guard. Each of these tries to leave the root.
         for attempt in [
             "/../etc/passwd",
             "/notes/../../etc/passwd",
@@ -242,7 +202,6 @@ mod tests {
 
     #[test]
     fn an_interior_parent_segment_is_allowed_because_it_stays_inside() {
-        // `/a/b/../c` never leaves the root, so it resolves to `/a/c`.
         assert_eq!(
             dir().resolve("/a/b/../c"),
             Some(PathBuf::from("/srv/capsule").join("a").join("c"))

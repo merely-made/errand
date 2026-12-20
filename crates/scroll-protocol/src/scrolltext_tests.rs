@@ -43,7 +43,6 @@ fn quotes_nest_by_marker_count() {
 
 #[test]
 fn the_specs_own_nested_list_example_parses() {
-    // Verbatim from the specification.
     let doc = "* Unordered list item 1\n** 1. Ordered sub-list item 1\n** 2. Ordered sub-list item 2\n* Unordered list item 2\n";
     assert_eq!(
         parse(doc),
@@ -74,15 +73,12 @@ fn the_specs_own_nested_list_example_parses() {
 
 #[test]
 fn a_list_needs_its_required_whitespace() {
-    // Without the space this is bold inline markup, not a list: the spec
-    // calls the required whitespace the disambiguator.
     assert!(matches!(parse("*bold start*\n")[0], ScrollLine::Text(_)));
     assert!(matches!(parse("* item\n")[0], ScrollLine::ListItem { .. }));
     assert!(matches!(
         parse("*\ttabbed item\n")[0],
         ScrollLine::ListItem { .. }
     ));
-    // Five stars exceeds the nesting limit.
     assert!(matches!(parse("***** too deep\n")[0], ScrollLine::Text(_)));
 }
 
@@ -102,7 +98,6 @@ fn ordinals_are_kept_verbatim_and_never_renumbered() {
 
 #[test]
 fn links_split_url_label_and_relation() {
-    // The spec's own relation examples.
     assert_eq!(
         parse("=> scroll://example.net/sub/cited_text_name.txt Cited Text Name [Citation]\n")[0],
         ScrollLine::Link {
@@ -136,7 +131,6 @@ fn links_split_url_label_and_relation() {
             }),
         }
     );
-    // No relation at all.
     assert_eq!(
         parse("=> gemini://misfin.org Misfin Protocol\n")[0],
         ScrollLine::Link {
@@ -213,7 +207,6 @@ fn escaping_turns_a_linetype_into_a_paragraph() {
         ScrollLine::Text("=> not a link".into())
     );
     assert_eq!(parse("\\---\n")[0], ScrollLine::Text("---".into()));
-    // A backslash anywhere else is just a character.
     assert_eq!(
         parse("\\ordinary\n")[0],
         ScrollLine::Text("\\ordinary".into())
@@ -240,8 +233,6 @@ fn blank_lines_survive_because_they_separate_lists() {
     );
 }
 
-// ── Inline markup ──────────────────────────────────────────────────
-
 #[test]
 fn strong_emphasis_and_code_toggle() {
     assert_eq!(
@@ -267,7 +258,6 @@ fn strong_emphasis_and_code_toggle() {
 
 #[test]
 fn an_isolated_toggle_between_whitespace_does_not_toggle() {
-    // Neither neighbour qualifies, so the star is literal.
     assert_eq!(
         spans("a * b"),
         vec![Span {
@@ -285,7 +275,6 @@ fn a_zero_width_space_counts_as_whitespace_for_toggles() {
 
 #[test]
 fn inline_markup_closes_at_the_end_of_the_line() {
-    // An unclosed toggle styles the rest of the line and stops there.
     let out = spans("start *unclosed");
     assert_eq!(out[1].kind, SpanKind::Strong);
     assert_eq!(out[1].text, "unclosed");
@@ -301,7 +290,6 @@ fn other_toggles_are_inert_inside_code() {
 
 #[test]
 fn a_toggle_between_two_symbols_is_literal() {
-    // "(*)" — both neighbours are symbols, so no toggle.
     assert_eq!(
         spans("(*)"),
         vec![Span {

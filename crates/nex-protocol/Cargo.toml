@@ -12,7 +12,6 @@ categories = ["network-programming"]
 
 [features]
 default = []
-# The `nex` command-line tool (fetch / serve).
 cli = ["tokio/rt", "tokio/macros", "tokio/signal"]
 
 [[bin]]

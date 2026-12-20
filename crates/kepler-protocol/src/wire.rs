@@ -1,49 +1,15 @@
-//! Kepler's request and response grammar.
-//!
-//! Dependency-free and always compiled, so a consumer that only needs to read
-//! or write kepler headers pulls no async runtime.
-//!
-//! ```text
-//! request   = absolute_URI SP last_cached SP language CRLF
-//!
-//! response  = input / success / redirect / tempfail / permfail / auth / unchanged
-//! input     = "1" DIGIT [SP prompt]      CRLF
-//! success   = "2" DIGIT SP length updated expires mimetype CRLF body
-//! redirect  = "3" DIGIT SP URI-reference CRLF
-//! tempfail  = "4" DIGIT [SP errormsg]    CRLF
-//! permfail  = "5" DIGIT [SP errormsg]    CRLF
-//! auth      = "6" DIGIT [SP errormsg]    CRLF
-//! unchanged = "7" DIGIT SP expires       CRLF
-//! ```
-//!
-//! The two things kepler has that its relatives do not are both visible here:
-//! the request carries a **last-cached timestamp** and an **acceptable
-//! language**, and the response carries **length, last-updated and expires**.
-//! That is the only cache model in the small-web family, and `7x` is the
-//! answer that uses it: nothing changed, here is when to ask again.
-
-/// Kepler's status classes, one per leading digit. Codes run 10 to 79.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
-    /// `1x`: input expected; the meta is the prompt.
     Input,
-    /// `2x`: success; the header carries the cache metadata and a body follows.
     Success,
-    /// `3x`: redirection; the meta is a URI reference.
     Redirect,
-    /// `4x`: temporary failure; retrying later is reasonable.
     TemporaryFailure,
-    /// `5x`: permanent failure; it is not.
     PermanentFailure,
-    /// `6x`: authentication required.
     AuthRequired,
-    /// `7x`: cache control. The document is unchanged since `last_cached`, and
-    /// the meta is when it expires.
     Unchanged,
 }
 
 impl Status {
-    /// The class of a two-digit code, or `None` outside 10 to 79.
     pub fn from_code(code: u8) -> Option<Self> {
         match code / 10 {
             1 => Some(Self::Input),
@@ -58,43 +24,27 @@ impl Status {
     }
 }
 
-/// The cache metadata a `2x` response carries.
-///
-/// Each timestamp is seconds from the Unix epoch, and **-1 means unknown**,
-/// which the spec uses for a non-idempotent or unbounded document. They are
-/// kept as `i64` rather than `Option<u64>` so `-1` survives a round trip
-/// exactly as the server wrote it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CacheInfo {
-    /// Body length in bytes; `-1` if unknown, in which case the body runs to
-    /// end of stream.
     pub length: i64,
-    /// When the document last changed; `-1` if unknown.
     pub last_updated: i64,
-    /// When the document goes stale; `-1` if unknown.
     pub expires: i64,
 }
 
 impl CacheInfo {
-    /// Whether the body length was declared.
     pub fn has_length(&self) -> bool {
         self.length >= 0
     }
 }
 
-/// A parsed response header.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Header {
-    /// `2x`: cache metadata, MIME type, and a body to follow.
     Success {
         code: u8,
         cache: CacheInfo,
         mimetype: String,
     },
-    /// `7x`: unchanged since the request's `last_cached`; the value is when it
-    /// expires. No body follows.
     Unchanged { code: u8, expires: i64 },
-    /// Every other class: a code and an optional message. No body follows.
     Meta {
         code: u8,
         status: Status,
@@ -103,7 +53,6 @@ pub enum Header {
 }
 
 impl Header {
-    /// The two-digit code.
     pub fn code(&self) -> u8 {
         match self {
             Self::Success { code, .. } | Self::Unchanged { code, .. } | Self::Meta { code, .. } => {
@@ -112,7 +61,6 @@ impl Header {
         }
     }
 
-    /// The status class.
     pub fn status(&self) -> Status {
         match self {
             Self::Success { .. } => Status::Success,
@@ -122,7 +70,6 @@ impl Header {
     }
 }
 
-/// What a malformed header looked like.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MalformedHeader(pub String);
 
@@ -134,22 +81,10 @@ impl std::fmt::Display for MalformedHeader {
 
 impl std::error::Error for MalformedHeader {}
 
-/// Build a request line, including its CRLF.
-///
-/// `last_cached` is seconds from the epoch, or `0` for "I have nothing
-/// cached". `language` is an RFC 7231 accept-language value.
-///
-/// ```
-/// assert_eq!(
-///     kepler_protocol::request_line("keplers://example.net/index.md", 0, "en"),
-///     "keplers://example.net/index.md 0 en\r\n"
-/// );
-/// ```
 pub fn request_line(uri: &str, last_cached: i64, language: &str) -> String {
     format!("{uri} {last_cached} {language}\r\n")
 }
 
-/// A parsed request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     pub uri: String,
@@ -157,7 +92,6 @@ pub struct Request {
     pub language: String,
 }
 
-/// Parse a request line, which is what a server does.
 pub fn parse_request(line: &str) -> Result<Request, MalformedHeader> {
     let line = line.trim_end_matches(['\r', '\n']);
     let mut fields = line.split(' ');
@@ -168,8 +102,6 @@ pub fn parse_request(line: &str) -> Result<Request, MalformedHeader> {
     if uri.len() > MAX_URI {
         return Err(MalformedHeader(format!("URI exceeds {MAX_URI} bytes")));
     }
-    // Both trailing fields are optional in practice; a bare URI is still a
-    // request, so default rather than refuse.
     let last_cached = fields
         .next()
         .map(|t| {
@@ -187,26 +119,8 @@ pub fn parse_request(line: &str) -> Result<Request, MalformedHeader> {
     })
 }
 
-/// The spec's cap on a request URI.
 pub const MAX_URI: usize = 1024;
 
-/// Parse a response header line (without its CRLF).
-///
-/// ```
-/// use kepler_protocol::{Header, parse_header};
-///
-/// // The specification's own example.
-/// let header = parse_header("20 1548 1777745482 1777759482 text/markdown").unwrap();
-/// match header {
-///     Header::Success { code, cache, mimetype } => {
-///         assert_eq!(code, 20);
-///         assert_eq!(cache.length, 1548);
-///         assert_eq!(cache.expires, 1777759482);
-///         assert_eq!(mimetype, "text/markdown");
-///     }
-///     other => panic!("expected a success, got {other:?}"),
-/// }
-/// ```
 pub fn parse_header(line: &str) -> Result<Header, MalformedHeader> {
     let line = line.trim_end_matches(['\r', '\n']);
     let bad = || MalformedHeader(line.to_string());
@@ -221,7 +135,6 @@ pub fn parse_header(line: &str) -> Result<Header, MalformedHeader> {
 
     match status {
         Status::Success => {
-            // length, last_updated, expires, then the MIME type.
             let mut fields = rest.splitn(4, ' ');
             let mut number = || -> Result<i64, MalformedHeader> {
                 fields
@@ -262,7 +175,6 @@ pub fn parse_header(line: &str) -> Result<Header, MalformedHeader> {
     }
 }
 
-/// Render a header back to the wire, including its CRLF.
 pub fn format_header(header: &Header) -> String {
     match header {
         Header::Success {

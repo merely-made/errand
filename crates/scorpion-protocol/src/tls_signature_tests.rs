@@ -1,6 +1,3 @@
-//! Accepting any certificate still requires the server to prove it holds the
-//! presented certificate's private key by signing the handshake.
-
 use std::sync::Arc;
 
 use rustls::pki_types::PrivatePkcs8KeyDer;
@@ -9,10 +6,6 @@ use tokio::net::TcpListener;
 
 use super::{accept_any_verifier, connect_with};
 
-/// Presents `cert` and signs the handshake with `key`. `CertifiedKey::new`
-/// does not check that they match, which lets a test play an impostor that
-/// replays a real server's public certificate. TLS 1.3 only: this crate
-/// builds rustls without `tls12`.
 fn acceptor(cert: &rcgen::Certificate, key: &rcgen::KeyPair) -> tokio_rustls::TlsAcceptor {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let signer = provider

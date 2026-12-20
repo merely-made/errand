@@ -1,31 +1,9 @@
-//! The classic finger client (`finger://`, port 79, RFC 1288).
-//!
-//! The request is a username and a CRLF; the reply is free-form text meant for
-//! a human. There is no status line, no MIME type, and no structure: whatever
-//! the remote `fingerd` felt like printing is the answer. That looseness is
-//! why [WebFinger](crate::webfinger) exists.
-//!
-//! An empty username asks for a listing of everyone logged in, which most
-//! modern hosts refuse or answer emptily.
-//!
-//! ```no_run
-//! # async fn run() -> Result<(), finger_protocol::ClientError> {
-//! let reply = finger_protocol::fetch("finger://example.org/alice").await?;
-//! println!("{}", reply.text());
-//! # Ok(())
-//! # }
-//! ```
-
-// `Query` lives at the crate root: it is protocol vocabulary that the server
-// needs too, so it must not sit behind the `client` feature.
 pub use crate::Query;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use url::Url;
 
-/// Caller-owned bounds for one complete exchange, including connection setup.
-/// Byte budgets include CRLF for request/header lines; body bytes are separate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FetchOptions {
     pub timeout: std::time::Duration,
@@ -44,21 +22,14 @@ impl Default for FetchOptions {
     }
 }
 
-/// Finger's well-known port.
 pub const DEFAULT_PORT: u16 = 79;
 
-/// What can go wrong fingering a host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientError {
-    /// The URL could not be parsed, or it lacks a host.
     BadUrl(String),
-    /// The TCP connection could not be established.
     Connect(String),
-    /// A read or write failed mid-exchange.
     Io(String),
-    /// The whole exchange deadline expired.
     Timeout,
-    /// A configured byte budget was exceeded.
     Protocol(String),
 }
 
@@ -76,31 +47,21 @@ impl std::fmt::Display for ClientError {
 
 impl std::error::Error for ClientError {}
 
-/// A finger reply: free-form text, as bytes.
-///
-/// Kept as bytes rather than a `String` because RFC 1288 fixes no encoding and
-/// real servers answer in whatever the host's locale was in 1994.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Response {
     pub body: Vec<u8>,
 }
 
 impl Response {
-    /// The reply as text, replacing anything that is not valid UTF-8.
     pub fn text(&self) -> std::borrow::Cow<'_, str> {
         String::from_utf8_lossy(&self.body)
     }
 }
 
-/// Fetch a `finger://` URL.
-///
-/// Both `finger://host/user` and `finger://user@host` name a user; a bare
-/// `finger://host/` asks for the listing.
 pub async fn fetch(url: &str) -> Result<Response, ClientError> {
     fetch_with_options(url, &FetchOptions::default()).await
 }
 
-/// Fetch with a whole deadline and request/body bounds.
 pub async fn fetch_with_options(
     url: &str,
     options: &FetchOptions,
@@ -123,12 +84,10 @@ pub async fn fetch_with_options(
     query_with_options(host, port, &query_from_url(&url), options).await
 }
 
-/// Run a finger query against a host directly.
 pub async fn query(host: &str, port: u16, request: &Query) -> Result<Response, ClientError> {
     query_with_options(host, port, request, &FetchOptions::default()).await
 }
 
-/// Query with caller bounds. Finger has no response header.
 pub async fn query_with_options(
     host: &str,
     port: u16,
@@ -187,8 +146,6 @@ pub async fn query_with_options(
     .map_err(|_| ClientError::Timeout)?
 }
 
-/// The user a finger URL names: the path if present, else the userinfo, else
-/// none for a host listing.
 fn query_from_url(url: &Url) -> Query {
     let from_path = url.path().trim_start_matches('/');
     let user = if !from_path.is_empty() {

@@ -1,66 +1,26 @@
-//! Gopher menu parser — RFC 1436 menus into a typed item list.
-//!
-//! A gopher menu is tab-delimited lines: `<type><display>\t<selector>\t<host>
-//! \t<port>`. The first character is the item type; a bare `.` terminates the
-//! menu. This parser classifies each line into a [`GopherItem`] carrying the
-//! item [`GopherKind`] (so a native viewer can show a per-type affordance) plus
-//! the resolved resource URL (synthesised per RFC 4266, or extracted for a URL
-//! item). Info and error lines carry no URL. A consumer decides how to present
-//! each kind; the parser holds no document or render model.
-//!
-//! This module has no dependencies and is compiled unconditionally, so a
-//! consumer that only renders menus can take the crate with
-//! `default-features = false`.
-//!
-//! References: RFC 1436 (Gopher), RFC 4266 (gopher URI scheme).
-
-/// The semantic class of a gopher menu line, from its item-type character.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GopherKind {
-    /// `i` — informational text, no resource.
     Info,
-    /// `3` — server error message, no resource.
     Error,
-    /// `0` — text file.
     Text,
-    /// `1` — submenu / directory.
     Submenu,
-    /// `7` — full-text search server.
     Search,
-    /// `9` — binary.
     Binary,
-    /// `g` / `I` — image.
     Image,
-    /// `s` — sound.
     Sound,
-    /// `8` telnet or `T` tn3270 session; [`GopherItem::raw_type`] says which.
     Telnet,
-    /// `2` — CSO phone-book server, an interactive query.
     Cso,
-    /// `h` — URL item (the selector carries an external URL).
     Url,
-    /// Any other (still navigable) item type.
     Other(char),
 }
 
-/// The Gopher+ marker carried in an item line's fifth field.
-///
-/// RFC 1436 menus have four tab-separated fields and stop at the port. Gopher+
-/// servers append a fifth, which RFC 1436 clients are required to ignore. Its
-/// presence is how a client learns an item has attributes worth asking for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GopherPlus {
-    /// `+`: the item has Gopher+ attribute blocks (`+INFO`, `+VIEWS`, …).
     Supported,
-    /// `?`: the item is an interactive query carrying an `+ASK` form, which a
-    /// client must fill in before retrieval.
     Form,
 }
 
 impl GopherPlus {
-    /// Classify a fifth field. Anything other than `+` or `?` is `None`: the
-    /// spec calls this position "extra stuff", so an unknown value is not an
-    /// error, just not a marker this client acts on.
     fn from_field(field: &str) -> Option<Self> {
         match field.trim() {
             "+" => Some(Self::Supported),
@@ -70,32 +30,15 @@ impl GopherPlus {
     }
 }
 
-/// One parsed gopher menu line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GopherItem {
     pub kind: GopherKind,
-    /// The item-type character exactly as the menu line carried it. [`kind`]
-    /// is the semantic class; this keeps what the class folds together (`g`
-    /// and `I`, `8` and `T`, every type under [`GopherKind::Other`]).
-    ///
-    /// [`kind`]: GopherItem::kind
     pub raw_type: char,
     pub display: String,
-    /// The resource URL: a synthesised `gopher://` URL (RFC 4266) for standard
-    /// items, or the extracted target for a `h` URL item. `None` for [`Info`] and
-    /// [`Error`] lines.
-    ///
-    /// [`Info`]: GopherKind::Info
-    /// [`Error`]: GopherKind::Error
     pub url: Option<String>,
-    /// The Gopher+ marker from the fifth field, when the server sent one.
-    /// `None` for a plain RFC 1436 menu.
     pub plus: Option<GopherPlus>,
 }
 
-/// Parse a gopher menu body into items, in source order. Stops at the RFC 1436
-/// `.` terminator; skips blank and malformed lines (a non-info/error item with no
-/// host, or a URL item with no target).
 pub fn parse(body: &str) -> Vec<GopherItem> {
     let mut items = Vec::new();
     for line in body.lines() {
@@ -117,9 +60,6 @@ fn parse_line(line: &str) -> Option<GopherItem> {
     let type_char = chars.next()?;
     let rest = chars.as_str();
 
-    // Five, not four: a Gopher+ server appends a marker after the port, and
-    // splitting into four would leave it stuck to the port field (turning
-    // `70` into `70\t+` and corrupting every synthesised URL).
     let mut parts = rest.splitn(5, '\t');
     let display = parts.next()?.to_string();
     let selector = parts.next().unwrap_or("");
@@ -143,8 +83,6 @@ fn parse_line(line: &str) -> Option<GopherItem> {
             plus,
         }),
         'h' => {
-            // URL items: selector is typically "URL:https://…". Strip the prefix;
-            // skip the line when it carries no usable target.
             let url = selector.strip_prefix("URL:").unwrap_or(selector).trim();
             if url.is_empty() {
                 return None;
@@ -193,9 +131,6 @@ fn synthesise_gopher_url(type_char: char, host: &str, port: &str, selector: &str
     } else {
         format!(":{port}")
     };
-    // RFC 4266: gopher-path = <gophertype><selector>. The type character is the
-    // first path segment, immediately followed by the selector (which may already
-    // begin with `/`).
     format!("gopher://{host}{port_part}/{type_char}{selector}")
 }
 
@@ -346,8 +281,6 @@ mod tests {
 
     #[test]
     fn a_plus_field_does_not_leak_into_the_port() {
-        // Splitting the line into four fields leaves the marker glued to the
-        // port, which then reads as non-default and corrupts the URL.
         let items = parse("1Archive\t/arc\texample.test\t70\t+\r\n");
         assert_eq!(items[0].url.as_deref(), Some("gopher://example.test/1/arc"));
 

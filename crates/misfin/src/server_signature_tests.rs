@@ -1,8 +1,3 @@
-//! A sender is identified by its client certificate's fingerprint, so the
-//! server must make the sender prove it holds that certificate's private key
-//! (the CertificateVerify signature); otherwise anyone replaying a sender's
-//! public certificate can send mail as them.
-
 use crate::ExposeSecret;
 use std::sync::Arc;
 
@@ -38,8 +33,6 @@ fn identity(seed: u8, address: &str) -> (Vec<u8>, Vec<u8>) {
     )
 }
 
-/// The test client's own view of the server: any certificate, checked
-/// signatures, all through rustls.
 #[derive(Debug)]
 struct AnyServer(WebPkiSupportedAlgorithms);
 
@@ -78,8 +71,6 @@ impl ServerCertVerifier for AnyServer {
     }
 }
 
-/// Sends one message presenting `cert` while signing with `key`, and returns
-/// whatever the server answered (empty when it dropped the connection).
 async fn send_as(
     address: std::net::SocketAddr,
     cert: &[u8],

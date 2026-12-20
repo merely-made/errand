@@ -1,5 +1,3 @@
-//! The spartan client: one request per connection, per spec §2/§3/§5.
-
 use std::time::Duration;
 
 use percent_encoding::percent_decode_str;
@@ -9,19 +7,12 @@ use url::Url;
 
 use super::{SPARTAN_PORT, Status};
 
-/// Options for a [`fetch`] or [`submit`].
 #[derive(Debug, Clone)]
 pub struct FetchOptions {
-    /// Whole-exchange deadline, including connection setup. Default 30s.
     pub timeout: Duration,
-    /// Refuse response bodies larger than this. Default 16 MiB.
     pub max_body: usize,
-    /// Complete outgoing header and data block. Default 4096 bytes.
     pub max_request_bytes: usize,
-    /// Response status line including CRLF. Default 4096 bytes.
     pub max_header_line_bytes: usize,
-    /// Connect here instead of resolving the URL's host (the URL's host is
-    /// still sent in the request line). For tests and odd deployments.
     pub connect_addr: Option<std::net::SocketAddr>,
 }
 
@@ -37,25 +28,19 @@ impl Default for FetchOptions {
     }
 }
 
-/// A parsed spartan response: the status line's digit and META, plus the body
-/// (present only on success).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Response {
     pub status: Status,
-    /// MIME type (success), redirect path (redirect), or error message.
     pub meta: String,
     pub body: Vec<u8>,
 }
 
 impl Response {
-    /// For a redirect: the absolute path to re-request **on the same host**
-    /// (the spec forbids cross-host redirects).
     pub fn redirect_path(&self) -> Option<&str> {
         (self.status == Status::Redirect).then_some(self.meta.as_str())
     }
 }
 
-/// Why a request failed before a response was parsed.
 #[derive(Debug)]
 pub enum ClientError {
     BadUrl(String),
@@ -81,9 +66,6 @@ impl std::fmt::Display for ClientError {
 
 impl std::error::Error for ClientError {}
 
-/// Fetch a `spartan://` URL. Per spec §5, the URL's query component
-/// (%-decoded) becomes the request's data block, so a plain fetch sends
-/// content-length 0 and a `?query` URL uploads the query.
 pub async fn fetch(url: &str, options: &FetchOptions) -> Result<Response, ClientError> {
     let (host, port, path, query_data) = split_url_bounded(url, options.max_request_bytes, true)?;
     request(
@@ -96,8 +78,6 @@ pub async fn fetch(url: &str, options: &FetchOptions) -> Result<Response, Client
     .await
 }
 
-/// Upload `data` as the request's data block (the `=:` prompt-line flow).
-/// Any query component in the URL is ignored in favor of `data`.
 pub async fn submit(
     url: &str,
     data: &[u8],
@@ -107,12 +87,8 @@ pub async fn submit(
     request(&host, port, &path, data, options).await
 }
 
-/// The parts of a `spartan://` URL a request line is built from: host, port,
-/// %-encoded path, and %-decoded query data.
 type UrlParts = (String, u16, String, Option<Vec<u8>>);
 
-/// Map a `spartan://` URL to its request parts per spec §5. The `url` crate
-/// handles IDN → punycode.
 #[cfg(test)]
 fn split_url(input: &str) -> Result<UrlParts, ClientError> {
     split_url_bounded(input, usize::MAX, true)
@@ -171,9 +147,6 @@ fn split_url_bounded(
     Ok((host, port, path, query_data))
 }
 
-/// The host as it goes on the request line: IDNs as punycode (spec §2). The
-/// `url` crate treats non-special schemes' hosts as opaque and %-encodes
-/// non-ASCII, so decode and run IDNA ourselves. Bracketed IPv6 passes through.
 fn request_host(raw: &str) -> Result<String, ClientError> {
     if raw.is_ascii() && !raw.contains('%') {
         return Ok(raw.to_string());
@@ -282,7 +255,6 @@ async fn read_response<S: tokio::io::AsyncRead + Unpin>(
     Ok(response)
 }
 
-/// Split a raw response into its `<digit> <meta>\r\n` status line and body.
 pub(crate) fn parse_response(raw: &[u8]) -> Result<Response, ClientError> {
     let split = raw
         .windows(2)
@@ -305,7 +277,6 @@ pub(crate) fn parse_response(raw: &[u8]) -> Result<Response, ClientError> {
     Ok(Response {
         status,
         meta,
-        // Only a success carries a body; the spec gives 3/4/5 a bare status line.
         body: if status == Status::Success {
             body.to_vec()
         } else {
@@ -320,7 +291,6 @@ mod tests {
 
     #[test]
     fn urls_map_to_request_components_per_spec_table() {
-        // The spec §5.1 reference table.
         let (host, port, path, data) = split_url("spartan://example.com").unwrap();
         assert_eq!(
             (host.as_str(), port, path.as_str()),
@@ -331,9 +301,6 @@ mod tests {
         let (_, port, ..) = split_url("spartan://example.com:3000/").unwrap();
         assert_eq!(port, 3000);
 
-        // The spec table prints "xn--exampl-dma.com", but that suffix belongs
-        // to its café example; IDNA for "examplé" is gva (position matters in
-        // punycode). Python's codec agrees. A spec-table erratum, not a bug.
         let (host, ..) = split_url("spartan://examplé.com/").unwrap();
         assert_eq!(host, "xn--exampl-gva.com", "IDN hosts convert to punycode");
 

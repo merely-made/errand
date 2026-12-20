@@ -1,35 +1,3 @@
-//! The misfin receive server (the `server` feature).
-//!
-//! A [`MisfinServer`] listens on a TCP port (misfin's well-known port is
-//! 1958), completes a TLS handshake that **requests but does not require** a
-//! client certificate, reads the single-line request, and dispatches it to a
-//! [`MailboxStore`](crate::MailboxStore). Per the spec the request is
-//! `misfin://<mailbox>@<host> <message>\r\n`, at most 2048 bytes, and the
-//! reply is a gemini-shaped `<status> <meta>\r\n` line.
-//!
-//! Status codes this server returns:
-//!
-//! - **20** delivered — META is the recipient mailbox's certificate fingerprint
-//! - **40** temporary error (storage failure)
-//! - **51** mailbox doesn't exist (host served, mailbox unknown)
-//! - **53** domain not serviced (no served mailbox uses that host)
-//! - **59** bad request (malformed, over-long, or non-UTF-8 request line)
-//! - **60** certificate required (the client presented none)
-//! - **62** certificate invalid (expired; or, when
-//!   [`MisfinServerConfig::require_sender_identity`] is set, a certificate
-//!   that carries no misfin identity)
-//! - **63** "you're a liar" (a known sender identity presented a different
-//!   fingerprint; controlled by
-//!   [`MisfinServerConfig::reject_changed_sender`])
-//!
-//! Senders are identified by certificate fingerprint (the spec: a sender's
-//! identity *is* its fingerprint), and the claimed `mailbox@host` is read from
-//! the certificate's USER_ID + SUBJECT_ALT_NAME so deliveries record a
-//! human-readable sender address.
-//!
-//! The host supplies the runtime and shutdown signal. `serve` bounds accepted
-//! connection work and joins it before returning after shutdown.
-
 use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
@@ -53,8 +21,6 @@ const DEFAULT_RECEIVE_TIMEOUT: Duration = Duration::from_secs(120);
 const DEFAULT_MAX_CONNECTIONS: usize = 32;
 const DEFAULT_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
-/// A gemini-shaped misfin reply: a two-digit `status` and a `meta` string,
-/// encoded as `<status> <meta>\r\n`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MisfinResponse {
     pub status: u8,
@@ -69,59 +35,30 @@ impl MisfinResponse {
         }
     }
 
-    /// The wire encoding: `<status> <meta>\r\n`.
     pub fn encode(&self) -> String {
         format!("{:02} {}\r\n", self.status, self.meta)
     }
 }
 
-/// A mailbox this server accepts mail for, with the fingerprint returned to a
-/// sender on successful delivery (the status-20 META — the recipient's own
-/// certificate fingerprint, so the sender can pin it).
 #[derive(Clone, Debug)]
 pub struct ServedMailbox {
     pub address: MisfinAddress,
     pub fingerprint: String,
 }
 
-/// Everything a [`MisfinServer`] needs besides its mailbox store: the
-/// certificate it presents in the TLS handshake, the mailboxes it serves, and
-/// its sender-validation posture.
 pub struct MisfinServerConfig {
-    /// The server's leaf certificate (DER) presented during the TLS handshake.
     pub tls_certificate_der: Vec<u8>,
-    /// The matching private key (PKCS#8 DER).
     pub tls_private_key_pkcs8_der: Vec<u8>,
-    /// The mailboxes this server delivers to. Anything else is 51/53.
     pub served: Vec<ServedMailbox>,
-    /// Reply 62 to certificates that carry no misfin identity (no
-    /// USER_ID/SAN). Off by default: such senders are tracked by fingerprint
-    /// only.
     pub require_sender_identity: bool,
-    /// Reply 63 when a known claimed sender address presents a different
-    /// fingerprint (the spec's "you're a liar"). On by default; the stored
-    /// fingerprint is never silently overwritten.
     pub reject_changed_sender: bool,
-    /// Per-step allowance for TLS, the complete request, response write and
-    /// close-notify. Default 30 seconds; incoming bytes never renew a step.
     pub timeout: Duration,
-    /// Whole receiving transaction, measured from TCP acceptance through
-    /// close-notify. Default 120 seconds, independent of the step allowance.
-    /// Both durations must be nonzero and representable by the monotonic clock.
     pub receive_timeout: Duration,
-    /// Maximum accepted connection tasks, including TLS handshakes. Default 32.
-    /// Must be nonzero. At capacity, accept pauses; pending peers are subject
-    /// to OS backlog limits. No mail response is invented for overload.
     pub max_connections: usize,
-    /// One graceful-drain allowance after shutdown is observed. Default 5s.
-    /// Zero aborts immediately. Remaining tasks are aborted and joined after
-    /// this window; cooperative cancellation cannot preempt synchronous storage.
     pub shutdown_grace: Duration,
 }
 
 impl MisfinServerConfig {
-    /// A config with the default validation posture
-    /// (`require_sender_identity: false`, `reject_changed_sender: true`).
     pub fn new(
         tls_certificate_der: Vec<u8>,
         tls_private_key_pkcs8_der: Vec<u8>,
@@ -172,7 +109,6 @@ fn validate_receive_timeouts(timeout: Duration, receive_timeout: Duration) -> io
     Ok(())
 }
 
-/// One accepted transaction; queueing before its first poll consumes time too.
 struct ReceiveBudget {
     deadline: Instant,
     timeout: Duration,
@@ -202,8 +138,6 @@ impl ReceiveBudget {
     }
 
     fn dispatch(&self, operation: impl FnOnce() -> MisfinResponse) -> io::Result<MisfinResponse> {
-        // Storage is synchronous. Expiry prevents starting it, but cannot
-        // interrupt or roll back an operation that has already committed.
         self.check()?;
         let response = operation();
         self.check()?;
@@ -221,7 +155,6 @@ impl ReceiveBudget {
             .unwrap_or(self.deadline)
             .min(self.deadline);
         let result = tokio::time::timeout_at(deadline, operation).await;
-        // Timers are cooperative: reject a ready result that crossed a deadline.
         self.check()?;
         if Instant::now() >= deadline {
             return Err(io::Error::new(
@@ -235,8 +168,6 @@ impl ReceiveBudget {
     }
 }
 
-/// The TLS-free request handler. Split out from the listener so the protocol
-/// decisions are unit-testable without a socket.
 struct Dispatcher {
     served: Vec<ServedMailbox>,
     store: MailboxStore,
@@ -336,9 +267,6 @@ impl Dispatcher {
     }
 }
 
-/// Split a request line into `(target, message)` on the first space, validating
-/// the misfin scheme. The message is the remainder verbatim (it may be empty or
-/// contain further spaces).
 fn split_request(request: &str) -> Option<(&str, &str)> {
     let (target, message) = request.trim_start().split_once(' ')?;
     if !target.starts_with("misfin://") {
@@ -359,8 +287,6 @@ fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
-/// A misfin server ready to bind. Build with [`MisfinServer::new`], then
-/// [`bind`](MisfinServer::bind) to start listening.
 pub struct MisfinServer {
     acceptor: TlsAcceptor,
     dispatcher: Arc<Dispatcher>,
@@ -371,9 +297,6 @@ pub struct MisfinServer {
 }
 
 impl MisfinServer {
-    /// Build a server from its `config` and a mailbox `store`. Constructs the
-    /// TLS acceptor (a client-cert-requesting, TOFU-permissive handshake); fails
-    /// if timeouts are zero/unrepresentable or certificate/key are unusable.
     pub fn new(config: MisfinServerConfig, store: MailboxStore) -> Result<Self, MisfinServerError> {
         validate_lifecycle(config.max_connections, config.shutdown_grace)
             .map_err(|error| MisfinServerError::Config(error.to_string()))?;
@@ -404,8 +327,6 @@ impl MisfinServer {
         })
     }
 
-    /// Bind the listener on `addr`. Use a `:0` port and
-    /// [`local_addr`](BoundMisfinServer::local_addr) to discover the chosen port.
     pub async fn bind(self, addr: SocketAddr) -> Result<BoundMisfinServer, MisfinServerError> {
         let listener = TcpListener::bind(addr)
             .await
@@ -422,8 +343,6 @@ impl MisfinServer {
     }
 }
 
-/// A bound misfin server, listening but not yet accepting. Call
-/// [`serve`](BoundMisfinServer::serve) to run the accept loop.
 pub struct BoundMisfinServer {
     acceptor: TlsAcceptor,
     dispatcher: Arc<Dispatcher>,
@@ -435,20 +354,12 @@ pub struct BoundMisfinServer {
 }
 
 impl BoundMisfinServer {
-    /// The address the listener bound to (resolves a `:0` request).
     pub fn local_addr(&self) -> Result<SocketAddr, MisfinServerError> {
         self.listener
             .local_addr()
             .map_err(|error| MisfinServerError::Io(error.to_string()))
     }
 
-    /// Accept at most the configured number of connection tasks concurrently.
-    /// Shutdown closes the listener, drains connections for one grace window,
-    /// then aborts and joins any remaining tasks before returning.
-    ///
-    /// Signal shutdown and await this future for the joined guarantee. Dropping
-    /// it requests abortion through the owned task set, but cannot await joins.
-    /// Cancellation never rolls back mail already committed by a connection.
     pub async fn serve(self, shutdown: impl Future<Output = ()>) -> Result<(), MisfinServerError> {
         let Self {
             listener,
@@ -506,8 +417,6 @@ fn report_connection_join(result: Result<(), JoinError>) {
 }
 
 async fn finish_connections(connections: &mut JoinSet<()>, deadline: Instant) {
-    // The caller fixes this deadline when shutdown wins the select, so listener
-    // teardown or scheduling before the drain's first poll cannot renew grace.
     if Instant::now() < deadline {
         let drained = tokio::time::timeout_at(deadline, async {
             while let Some(result) = connections.join_next().await {
@@ -520,8 +429,6 @@ async fn finish_connections(connections: &mut JoinSet<()>, deadline: Instant) {
         }
     }
     connections.abort_all();
-    // Aborting requests cancellation. Await every terminal join so returning
-    // serve() cannot leave accepted connection futures alive in the runtime.
     while let Some(result) = connections.join_next().await {
         report_connection_join(result);
     }

@@ -1,12 +1,3 @@
-//! `keplers://`: the same exchange inside TLS.
-//!
-//! Certificates are accepted without verification. That is deliberate and it
-//! is stated rather than hidden: kepler does not mandate encryption at all, so
-//! `keplers://` is best read as "not in the clear" rather than "authenticated
-//! peer". A caller who needs a verified identity should not infer one from the
-//! scheme. Trust-on-first-use pinning, as gemini has, is the obvious upgrade
-//! and is not implemented.
-
 use std::sync::Arc;
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -50,11 +41,6 @@ pub(crate) async fn exchange_tls(
     exchange_inner(stream, request, limits, deadline).await
 }
 
-/// Accepts any certificate. See the module note: this is confidentiality
-/// without authentication, and the crate says so rather than implying more.
-///
-/// The handshake signature is still checked against the presented
-/// certificate's key, by rustls, so the peer proves it holds that key.
 #[derive(Debug)]
 struct AcceptAny {
     algorithms: WebPkiSupportedAlgorithms,

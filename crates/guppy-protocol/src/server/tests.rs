@@ -139,24 +139,19 @@ async fn prompt_redirect_and_error_round_trip() {
     );
 }
 
-/// Drive the client against a raw socket that delivers packets out of
-/// order and duplicated — the spec's unreliable-network examples.
 #[tokio::test]
 async fn client_survives_out_of_order_and_duplicate_delivery() {
     let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let addr = socket.local_addr().unwrap();
     tokio::spawn(async move {
         let mut buffer = vec![0u8; 4096];
-        // Wait for the request.
         let (_count, peer) = socket.recv_from(&mut buffer).await.unwrap();
         let first = encode_first(100, "text/plain", b"AA");
         let second = encode_continuation(101, b"BB");
         let eof = encode_continuation(102, b"");
-        // Out of order, with duplicates: 101, 100, 101, 102(eof), 100.
         for wire in [&second, &first, &second, &eof, &first] {
             socket.send_to(wire, peer).await.unwrap();
         }
-        // Absorb acks so the test socket doesn't fill any queue.
         loop {
             if socket.recv_from(&mut buffer).await.is_err() {
                 break;
@@ -192,7 +187,6 @@ async fn file_handler_serves_and_refuses_traversal() {
         }
     );
 
-    // URL parsing normalizes ".."; hostile selectors arrive raw.
     let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     socket.connect(addr).await.unwrap();
     socket
@@ -217,7 +211,6 @@ fn build_session_chunks_and_terminates() {
     let seqs: Vec<u32> = session.packets.iter().map(|(seq, _)| *seq).collect();
     assert!(seqs.windows(2).all(|pair| pair[1] == pair[0] + 1));
     assert!(seqs[0] >= MIN_SEQ);
-    // EOF packet is header-only.
     let (_, eof_wire) = session.packets.last().unwrap();
     assert!(eof_wire.ends_with(b"\r\n"));
 }

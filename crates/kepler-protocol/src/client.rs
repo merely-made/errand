@@ -1,13 +1,3 @@
-//! The kepler client.
-//!
-//! `kepler://` is plaintext on port 2009; `keplers://` is the same exchange
-//! inside TLS on port 10009. Unlike gemini, encryption is not mandatory, so
-//! which one you get is the scheme's choice rather than the protocol's.
-//!
-//! The exchange is one line out and one header back, and the body's length is
-//! declared rather than implied by the connection closing, which is the whole
-//! reason kepler exists.
-
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -16,13 +6,9 @@ use url::Url;
 
 use crate::wire::{CacheInfo, Header, MAX_URI, parse_header, request_line};
 
-/// Plaintext kepler.
 pub const DEFAULT_PORT: u16 = 2009;
-/// Kepler inside TLS.
 pub const DEFAULT_TLS_PORT: u16 = 10009;
 
-/// Per-exchange wire budgets. Request and header limits include their CRLF.
-/// A zero body budget accepts only an empty body; zero line budgets refuse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     pub max_request_bytes: usize,
@@ -34,14 +20,12 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             max_request_bytes: 4096,
-            // The old 1024-byte guard counted CR but not the final LF.
             max_header_line_bytes: 1025,
             max_body_bytes: 64 * 1024 * 1024,
         }
     }
 }
 
-/// Size limits and one deadline for the complete operation, after request preflight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
     pub limits: Limits,
@@ -88,17 +72,13 @@ fn check_request(request_bytes: usize, limits: &Limits) -> Result<(), ClientErro
     Ok(())
 }
 
-/// What can go wrong.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientError {
     BadUrl(String),
-    /// The complete operation exceeded its configured deadline.
     TimedOut,
-    /// A caller-supplied wire budget was exceeded.
     Limit(String),
     Connect(String),
     Io(String),
-    /// The reply did not obey the grammar.
     Protocol(String),
 }
 
@@ -117,17 +97,13 @@ impl std::fmt::Display for ClientError {
 
 impl std::error::Error for ClientError {}
 
-/// One kepler reply.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Response {
     pub header: Header,
-    /// The body, for a `2x`. Empty for every other class, none of which
-    /// carries one.
     pub body: Vec<u8>,
 }
 
 impl Response {
-    /// The cache metadata, for a success.
     pub fn cache(&self) -> Option<CacheInfo> {
         match &self.header {
             Header::Success { cache, .. } => Some(*cache),
@@ -135,7 +111,6 @@ impl Response {
         }
     }
 
-    /// The MIME type, for a success.
     pub fn mime(&self) -> Option<&str> {
         match &self.header {
             Header::Success { mimetype, .. } => Some(mimetype),
@@ -144,16 +119,10 @@ impl Response {
     }
 }
 
-/// Fetch a `kepler://` or `keplers://` URL.
-///
-/// `last_cached` is the epoch second of the copy you already hold, or `0` if
-/// you hold none. A server may answer `7x` to say it has not changed, which is
-/// the exchange kepler adds over its relatives.
 pub async fn fetch(url: &str, last_cached: i64, language: &str) -> Result<Response, ClientError> {
     fetch_with_limits(url, last_cached, language, &Limits::default()).await
 }
 
-/// Fetch using explicit size budgets and the default 30-second operation deadline.
 pub async fn fetch_with_limits(
     url: &str,
     last_cached: i64,
@@ -172,7 +141,6 @@ pub async fn fetch_with_limits(
     .await
 }
 
-/// Fetch with a single deadline covering DNS, connect, TLS, request and response.
 pub async fn fetch_with_options(
     url: &str,
     last_cached: i64,
@@ -240,10 +208,6 @@ pub async fn fetch_with_options(
     result
 }
 
-/// Run the exchange over any connected stream.
-///
-/// Transport-independent, like gemini's: an already-encrypted carrier needs
-/// no TLS of its own.
 pub async fn exchange<S>(mut stream: S, request: &[u8]) -> Result<Response, ClientError>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
@@ -251,7 +215,6 @@ where
     exchange_with_limits(&mut stream, request, &Limits::default()).await
 }
 
-/// Exchange over a supplied carrier using explicit wire budgets.
 pub async fn exchange_with_limits<S>(
     mut stream: S,
     request: &[u8],
@@ -271,7 +234,6 @@ where
     .await
 }
 
-/// Exchange with one deadline. Discard a borrowed carrier after timeout or cancellation.
 pub async fn exchange_with_options<S>(
     mut stream: S,
     request: &[u8],
@@ -387,7 +349,6 @@ mod tests {
             let mut buf = [0u8; 256];
             let n = server.read(&mut buf).await.unwrap();
             assert!(String::from_utf8_lossy(&buf[..n]).ends_with("\r\n"));
-            // Five bytes declared, then trailing bytes that must NOT be read.
             server
                 .write_all(b"20 5 -1 -1 text/plain\r\nhellotrailing-garbage")
                 .await

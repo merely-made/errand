@@ -1,15 +1,3 @@
-//! `gophers://`: the identical gopher wire inside TLS, on the same port 70.
-//!
-//! There is no formal gophers specification. The scheme, the port, and the
-//! plain-TLS wrap are implemented per interoperating practice: the smolnet
-//! portal (michael-lazar/smolnet-portal) proxies gophers this way, and real
-//! gophers servers answer it.
-//!
-//! Certificates are accepted without verification, which is stated rather
-//! than hidden: there is no CA convention and no recorded TOFU convention in
-//! gopherspace, so `gophers://` is best read as "not in the clear" rather
-//! than "authenticated peer".
-
 use std::sync::Arc;
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -21,7 +9,6 @@ use tokio_rustls::TlsConnector;
 
 use crate::client::ClientError;
 
-/// Open a TLS connection for a gophers request.
 pub(crate) async fn connect(
     host: &str,
     port: u16,
@@ -46,10 +33,6 @@ pub(crate) async fn connect(
         .map_err(|e| ClientError::Connect(format!("tls handshake: {e}")))
 }
 
-/// Accepts any certificate. See the module note.
-///
-/// The handshake signature is still checked against the presented
-/// certificate's key, by rustls, so the peer proves it holds that key.
 #[derive(Debug)]
 struct AcceptAny {
     algorithms: WebPkiSupportedAlgorithms,

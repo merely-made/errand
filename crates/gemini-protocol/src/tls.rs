@@ -1,18 +1,3 @@
-//! TLS for the gemini family — trust-on-first-use connectors.
-//!
-//! Gemini capsules are conventionally self-signed, so CA-path validation does
-//! not apply. Two trust modes:
-//!
-//! - [`pinning_connector`] (gemini reads): checks the leaf certificate
-//!   against the host's pin (from the installed [`crate::TofuStore`]) *inside*
-//!   the handshake — accepting a first contact or a matching cert, rejecting a
-//!   changed one — so the request is never sent to a host whose certificate no
-//!   longer matches.
-//!
-//! Titan uploads use this same connector through
-//! [`crate::client::tofu_connect_inner`], so reads and writes share one trust
-//! decision.
-
 use std::sync::{Arc, Mutex};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -23,18 +8,8 @@ use tokio_rustls::TlsConnector;
 
 use crate::tofu;
 
-/// The leaf fingerprint a pinning handshake presented, written by the
-/// verifier and read back by the caller — to pin a first contact, or to build
-/// the [`crate::ClientError::CertificateChanged`] error on a rejected change.
 pub(crate) type SeenCell = Arc<Mutex<Option<[u8; 32]>>>;
 
-/// A pinning TLS connector for gemini: the leaf certificate is checked against
-/// `pinned` (the host's recorded fingerprint, or `None` for a first contact),
-/// and the returned [`SeenCell`] receives the fingerprint the handshake
-/// presented.
-///
-/// Built per connection because the pin is per host; the verifier stays
-/// `'static` by taking the pin by value rather than borrowing the store.
 pub(crate) fn pinning_connector(
     pinned: Option<[u8; 32]>,
     identity: Option<crate::client::ClientIdentity<'_>>,
@@ -65,11 +40,6 @@ pub(crate) fn pinning_connector(
     Ok((TlsConnector::from(Arc::new(config)), seen))
 }
 
-/// Pins the leaf against `pinned`: records what it saw, accepts a first
-/// contact or matching pin, rejects a changed certificate. CA-chain
-/// validation is intentionally skipped — gemini has no CA system. The
-/// handshake signature is still checked, by rustls with the connection's
-/// provider, so a replayed certificate does not pass without its key.
 #[derive(Debug)]
 struct PinningVerifier {
     pinned: Option<[u8; 32]>,

@@ -1,29 +1,15 @@
-//! Reading the misfin identity out of a peer's certificate (specification
-//! §3.1): mailbox from the USER_ID attribute, blurb from COMMON_NAME, and
-//! host(s) from the SUBJECT_ALT_NAME DNS entries.
-
 use x509_parser::prelude::*;
 
 use super::MisfinAddress;
 
-/// What a certificate claims to be, per the spec's identity layout. Any field
-/// can be absent — a non-misfin certificate still fingerprints, it just
-/// carries no identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CertificateIdentity {
-    /// The mailbox name (USER_ID attribute).
     pub mailbox: Option<String>,
-    /// The DNS names in SUBJECT_ALT_NAME, lowercased. The first is the
-    /// identity's host.
     pub hosts: Vec<String>,
-    /// The human-readable blurb (COMMON_NAME).
     pub blurb: Option<String>,
-    /// Whether the certificate's validity window excludes `now`.
     pub expired: bool,
 }
 
-/// Parse the misfin identity fields out of a DER certificate. Errors only on
-/// undecodable DER; missing identity fields are `None`/empty instead.
 pub fn parse_certificate_identity(
     certificate_der: &[u8],
     now_unix: u64,
@@ -65,8 +51,6 @@ pub fn parse_certificate_identity(
     })
 }
 
-/// The address a certificate claims (`USER_ID@first-SAN-host`), if it carries
-/// both halves.
 pub fn claimed_address(identity: &CertificateIdentity) -> Option<MisfinAddress> {
     let mailbox = identity.mailbox.as_deref()?;
     let host = identity.hosts.first()?;

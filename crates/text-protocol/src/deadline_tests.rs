@@ -59,8 +59,6 @@ async fn read_request<S: AsyncRead + Unpin>(stream: &mut S) {
     }
     panic!("unbounded fixture request");
 }
-// An always-ready carrier can block between polls. Its final LF completes a
-// valid bodyless response after the timer has expired, without yielding.
 struct LateCompletion {
     bytes: &'static [u8],
     cursor: usize,

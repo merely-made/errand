@@ -12,18 +12,9 @@ categories = ["network-programming"]
 readme = "README.md"
 
 [features]
-# The menu parser is dep-free and always compiled. The client is the only
-# thing that needs tokio + url, so a consumer that merely renders a gophermap
-# (a viewer, a card, a static-site tool) can take this crate with
-# `default-features = false` and pull no async runtime at all.
 default = ["client"]
 client = ["dep:tokio", "dep:url", "tokio/time"]
-# Serving is the same wire protocol read in the other direction, and answers
-# both generations. Off by default: a client must not carry listeners.
 server = ["dep:tokio", "dep:log", "tokio/rt", "tokio/time", "tokio/macros"]
-# gophers://: the identical wire inside TLS on the same port 70. There is no
-# formal spec; the scheme, port, and TLS-wrap are implemented per
-# interoperating practice (michael-lazar/smolnet-portal proxies it this way).
 tls = ["client", "dep:rustls", "dep:tokio-rustls"]
 
 [dependencies]

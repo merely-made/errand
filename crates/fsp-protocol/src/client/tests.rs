@@ -8,7 +8,6 @@ fn a_path_is_nul_terminated() {
 
 #[tokio::test]
 async fn a_stale_sequence_is_ignored_and_the_right_reply_accepted() {
-    // A fake server that answers the wrong sequence first.
     let server = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let addr = server.local_addr().unwrap();
 
@@ -101,7 +100,6 @@ async fn a_server_error_surfaces_with_its_message() {
 async fn silence_times_out_rather_than_hanging() {
     let server = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let addr = server.local_addr().unwrap();
-    // Never answer. The same request/sequence must be retried exactly twice.
     let task = tokio::spawn(async move {
         let mut buf = [0; 64];
         let mut first = None;

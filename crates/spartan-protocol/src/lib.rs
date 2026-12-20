@@ -1,33 +1,4 @@
-//! A spec-faithful implementation of the
-//! [Spartan protocol](https://portal.mozz.us/spartan/spartan.mozz.us/)
-//! (`spartan://`): an async client, a server with a pluggable handler, static
-//! file serving, and a small CLI.
-//!
-//! Spartan is Michael Lazar's plaintext smolweb protocol (specification last
-//! updated 2021-03-24, hosted at
-//! [michael-lazar/spartan](https://github.com/michael-lazar/spartan)): an
-//! ASCII request line `host SP path SP content-length CRLF` with an optional
-//! upload data block, answered by a single-digit status line
-//! (`2` success / `3` redirect / `4` client error / `5` server error) and a
-//! body. The preferred document format is gemtext plus the `=:` prompt line
-//! for input. The default port is 300.
-//!
-//! This crate is independent and unaffiliated with the protocol's author.
-//! The crates.io name is qualified (`spartan-protocol`) because the bare
-//! `spartan` name is used by an unrelated project.
-//!
-//! ```no_run
-//! # async fn run() -> Result<(), spartan_protocol::ClientError> {
-//! use spartan_protocol::{Status, fetch};
-//!
-//! let response = fetch("spartan://spartan.mozz.us/", &Default::default()).await?;
-//! if response.status == Status::Success {
-//!     println!("{} bytes of {}", response.body.len(), response.meta);
-//! }
-//! # Ok(()) }
-//! ```
-
-/// Spartan's default port (see the spec's Battle of Thermopylae aside).
+#![cfg_attr(doctest, doc = include_str!("../tests/doctests.md"))]
 pub const SPARTAN_PORT: u16 = 300;
 
 mod client;
@@ -38,16 +9,11 @@ pub use client::{ClientError, FetchOptions, Response, fetch, submit};
 pub use files::FileHandler;
 pub use server::{Handler, Request, ServerConfig, SpartanResponse, serve};
 
-/// A spartan response status: the single digit that leads the status line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
-    /// `2` — success; META is the body's MIME type.
     Success,
-    /// `3` — redirect; META is an absolute path on the same host.
     Redirect,
-    /// `4` — client error; META is a human-readable message.
     ClientError,
-    /// `5` — server error; META is a human-readable message.
     ServerError,
 }
 
@@ -84,9 +50,6 @@ impl std::fmt::Display for Status {
     }
 }
 
-/// Parse a gemtext **prompt line** (spec §4.1): `=:` followed by a URL and an
-/// optional user-friendly label. A prompt line is a link that should gather
-/// user input to send as the request's data block.
 pub fn parse_prompt_line(line: &str) -> Option<(&str, Option<&str>)> {
     let rest = line.strip_prefix("=:")?.trim_start();
     if rest.is_empty() {

@@ -292,8 +292,6 @@ async fn reply_data_and_extra_caps_are_checked_without_flattening_native_packet(
 #[tokio::test]
 async fn oversized_datagram_cannot_be_a_valid_prefix_success() {
     for extra in [0, 1, 32] {
-        // Zero extra bytes preserve the checksum of the valid first16 bytes,
-        // so truncation to the old receive budget would decode successfully.
         let limits = Limits {
             max_datagram_bytes: HEADER_LEN + 4,
             ..Default::default()

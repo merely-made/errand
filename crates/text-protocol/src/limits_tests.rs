@@ -33,7 +33,6 @@ impl AsyncRead for Probe {
                 Poll::Ready(Ok(()))
             };
         }
-        // Fragment every header and body down to one-byte reads.
         out.put_slice(&self.input[self.cursor..self.cursor + 1]);
         self.cursor += 1;
         Poll::Ready(Ok(()))

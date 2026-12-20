@@ -12,10 +12,6 @@ categories = ["network-programming"]
 readme = "README.md"
 
 [features]
-# The grammar and the scrolltext format are dep-free and always compiled.
-# `client` is the exchange over any stream; `tls` adds the mandatory-TLS
-# fetch, riding gemini-protocol's TOFU seam because scroll's spec declares
-# gemini's trust posture in so many words.
 default = ["tls"]
 client = ["dep:tokio", "dep:url", "tokio/time"]
 tls = ["client", "gemini-protocol/tls"]

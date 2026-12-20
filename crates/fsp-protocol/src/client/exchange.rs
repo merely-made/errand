@@ -1,10 +1,7 @@
-//! UDP request/reply sequencing, bounded retries and server-key settlement.
-
 use super::{ClientError, Session, check_deadline, trim_nul};
 use crate::wire::{Command, Direction, HEADER_LEN, Header, Packet, checksum, decode, encode};
 
 impl Session {
-    /// Send a command and wait for the reply that echoes our sequence.
     pub async fn request(
         &mut self,
         command: Command,
@@ -53,7 +50,6 @@ impl Session {
 
             if let Some(reply) = self.await_reply(sequence, deadline).await? {
                 check_deadline(deadline)?;
-                // The server's key is echoed on our next request.
                 self.key = reply.header.key;
                 self.in_flight = false;
                 check_deadline(deadline)?;
@@ -67,8 +63,6 @@ impl Session {
         Err(ClientError::TimedOut)
     }
 
-    /// Read until a reply with the expected sequence arrives, or the timeout
-    /// expires. Mismatched replies are stale and are dropped.
     async fn await_reply(
         &mut self,
         sequence: u16,
@@ -78,9 +72,6 @@ impl Session {
             .checked_add(self.timeout)
             .unwrap_or(operation)
             .min(operation);
-        // One sentinel beyond the configured cap detects successful truncating
-        // receives. At most 65536 bytes cover every ordinary UDP datagram even
-        // when the caller supplies a larger policy value.
         let capacity = self.limits.max_datagram_bytes.min(usize::from(u16::MAX)) + 1;
         let mut buffer = vec![0u8; capacity];
 
@@ -97,8 +88,6 @@ impl Session {
                     return Ok(None);
                 }
                 Ok(Err(e)) if cfg!(windows) && e.raw_os_error() == Some(10040) => {
-                    // WSAEMSGSIZE refuses a datagram larger than the receive
-                    // buffer rather than returning its prefix.
                     return Err(ClientError::LimitExceeded {
                         what: "reply datagram",
                         max: self.limits.max_datagram_bytes,
@@ -116,9 +105,6 @@ impl Session {
                 });
             }
             let bytes = &buffer[..read];
-            // Validate the small fixed header and sequence before allocating
-            // decoded data/extra vectors. Corrupt and stale replies retain the
-            // existing discard-and-wait behavior under this same reply deadline.
             if bytes.len() < HEADER_LEN || checksum(bytes, Direction::ServerToClient) != bytes[1] {
                 continue;
             }

@@ -12,17 +12,11 @@ categories = ["network-programming", "parser-implementations"]
 
 [features]
 default = []
-# An async client over any stream, plus TCP dialling.
 client = ["dep:tokio", "dep:url"]
-# TLS for `scorpions://`, with trust-on-first-use pinning left to the caller.
 tls = ["client", "dep:tokio-rustls", "dep:rustls", "dep:rustls-pki-types"]
-# Serve requests from a `Source`.
 server = ["dep:tokio", "dep:url", "tokio/macros"]
 
 [dependencies]
-# Everything below is optional on purpose: the wire grammar and the document
-# format compile with no dependencies at all, so a consumer that only parses
-# pays for nothing.
 tokio = { version = "1", default-features = false, features = [
     "net",
     "io-util",

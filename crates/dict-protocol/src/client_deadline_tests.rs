@@ -238,7 +238,6 @@ async fn unpolled_drop_and_preflight_errors_leave_session_usable() {
     let mut session = Session::over(client).await.unwrap();
     drop(session.define("db", "unpolled"));
     assert!(!session.unusable);
-    // This internal seam proves request preflight precedes timer construction.
     session.operation_timeout = Duration::ZERO;
     assert!(matches!(
         session.define("db", "bad\r\nword").await,

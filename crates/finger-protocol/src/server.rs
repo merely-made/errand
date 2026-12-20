@@ -1,13 +1,3 @@
-//! The finger server: read one query line, answer with free-form text, close.
-//!
-//! RFC 1288 gives the server almost no structure to work with. There is no
-//! status code, no MIME type and no framing beyond the CRLF that ends the
-//! request, so "no such user" is whatever text the handler chooses to write.
-//!
-//! The one piece of grammar is the `/W` switch, which asks for a longer
-//! answer. A server may honour it or ignore it; this one parses it and hands
-//! it to the handler to decide.
-
 use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -20,19 +10,12 @@ use tokio::time::Instant;
 
 use crate::Query;
 
-/// One finger request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
-    /// What was asked for. `user` is `None` for a listing request.
     pub query: Query,
     pub peer: SocketAddr,
 }
 
-/// The application seam: turn a [`Request`] into response bytes.
-///
-/// Bytes rather than a `String` because RFC 1288 fixes no encoding, and a
-/// server that has to re-encode someone's `.plan` to satisfy a type is a
-/// server that will mangle it.
 pub trait Handler: Send + Sync + 'static {
     fn handle(&self, request: Request) -> impl Future<Output = Vec<u8>> + Send;
 }
@@ -47,20 +30,11 @@ where
     }
 }
 
-/// Server limits and timeouts.
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
-    /// Maximum query-line length. RFC 1288 does not cap it, so this is the
-    /// server protecting itself. Default 512.
     pub max_request_line: usize,
-    /// Per-connection IO timeout. Default 30s.
     pub timeout: Duration,
-    /// Maximum number of accepted connection tasks. Default 32. Must be
-    /// nonzero. At capacity, accept pauses and pending peers are subject to OS
-    /// backlog limits.
     pub max_connections: usize,
-    /// One graceful-drain allowance after shutdown is observed. Default 5s.
-    /// Zero aborts immediately.
     pub shutdown_grace: Duration,
 }
 
@@ -75,15 +49,6 @@ impl Default for ServerConfig {
     }
 }
 
-/// Accept connections on `listener` and serve them through `handler` until
-/// `shutdown` resolves. At most [`ServerConfig::max_connections`] tasks are
-/// admitted; at capacity the listener stops accepting and the OS backlog
-/// applies. When shutdown is observed, the listener closes and admitted work
-/// drains for one fixed grace period before remaining tasks are aborted and
-/// joined. Signal shutdown and await this future for that joined guarantee.
-/// Dropping this future aborts its owned tasks but cannot await their joins.
-/// Cancellation does not roll back synchronous side effects already performed
-/// by a handler.
 pub async fn serve(
     listener: TcpListener,
     handler: impl Handler,
@@ -190,14 +155,11 @@ async fn handle_connection(
         let count = tokio::time::timeout(config.timeout, stream.read(&mut byte))
             .await
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "query read"))??;
-        // A bare EOF is a legitimate empty query: some clients connect, send
-        // nothing, and expect the host listing.
         if count == 0 || byte[0] == b'\n' {
             break;
         }
         line.push(byte[0]);
         if line.len() >= config.max_request_line {
-            // No error channel exists, so the only honest response is to close.
             return stream.shutdown().await;
         }
     }
@@ -208,11 +170,9 @@ async fn handle_connection(
     };
     let body = handler.handle(request).await;
     stream.write_all(&body).await?;
-    // Finger has no length header; the close is what ends the response.
     stream.shutdown().await
 }
 
-/// Parse a finger query line, per RFC 1288's `{W}{S}{U}{C}` grammar.
 pub fn parse_query(line: &[u8]) -> Query {
     let text = String::from_utf8_lossy(line);
     let text = text.trim_end_matches(['\r', '\n']);
@@ -258,7 +218,6 @@ mod tests {
 
     #[test]
     fn the_wire_form_and_the_parser_agree() {
-        // What the client writes, the server must read back identically.
         for query in [
             Query::user("alice"),
             Query::user("bob").verbose(),

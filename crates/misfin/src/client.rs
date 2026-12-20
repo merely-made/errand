@@ -1,14 +1,3 @@
-//! The sending client (the `client` feature): one misfin transaction per call
-//! (specification §1.1) — connect, TLS handshake with an optional client
-//! certificate, send the request line, read the response line, close with
-//! close-notify.
-//!
-//! Server certificates are self-signed in misfin, so the TLS layer accepts
-//! any certificate and trust is decided by fingerprint: [`send`] always
-//! returns the server's fingerprint, and [`SendOptions::expected_fingerprint`]
-//! pins it (trust-on-first-use is then the caller storing the first-seen value
-//! and passing it back on later sends).
-
 use crate::ExposeSecret;
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,8 +19,6 @@ use super::{
     normalize_fingerprint,
 };
 
-/// The TLS crypto provider, selected by the `aws-lc` / `ring` cargo features
-/// (`aws-lc` wins when both are enabled).
 #[cfg(any(feature = "aws-lc", feature = "ring"))]
 pub(crate) fn tls_provider() -> Arc<rustls::crypto::CryptoProvider> {
     #[cfg(feature = "aws-lc")]
@@ -45,38 +32,17 @@ compile_error!(
     "misfin's `client`/`server` features need a TLS provider: enable the `aws-lc` or `ring` feature"
 );
 
-/// Options for a [`send`]: the sender's identity (strongly recommended — most
-/// servers reply 60 without one), an alternate port, a pinned server
-/// fingerprint, and independent per-step and whole-send time budgets.
 #[derive(Debug, Clone, Default)]
 pub struct SendOptions {
-    /// The client certificate presented in the handshake. `None` sends
-    /// anonymously; spec-following servers will likely reply 60.
     pub identity: Option<MisfinIdentityMaterial>,
-    /// Additional DER certificates presented after the identity's leaf — the
-    /// spec §3.1 advanced setup where a mailbox certificate is signed by its
-    /// mailserver's host certificate. Usually empty.
     pub extra_chain_der: Vec<Vec<u8>>,
-    /// Overrides the well-known port (1958). Best practice: mailservers stay
-    /// on the known port; this exists for clients reaching odd deployments.
     pub port: Option<u16>,
-    /// A pinned server-certificate fingerprint (SHA-256 hex, any octet
-    /// formatting). On mismatch the send aborts before the message is sent.
     pub expected_fingerprint: Option<String>,
-    /// Per-step timeout (connect, handshake, write, read). `None` = 30s.
-    /// Also bounds best-effort close-notify; it never renews the send budget.
     pub timeout: Option<Duration>,
-    /// Whole-send timeout, after local preflight, including DNS/connect, TLS,
-    /// request, response and close-notify. `None` = 120s; zero refuses before I/O.
     pub send_timeout: Option<Duration>,
-    /// Connect to this socket address instead of resolving the recipient's
-    /// host. The recipient host is still used for TLS SNI. For deployments
-    /// where the mailserver isn't where DNS says (and for tests).
     pub connect_addr: Option<std::net::SocketAddr>,
 }
 
-/// The outcome of a successful transaction: the server's status + META and
-/// the fingerprint of the certificate it presented (pin this for TOFU).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SendReceipt {
     pub status: MisfinStatus,
@@ -84,33 +50,17 @@ pub struct SendReceipt {
     pub server_fingerprint: String,
 }
 
-/// Why a [`send`] failed to complete. A whole-send timeout can retain a
-/// complete response already obtained before cleanup was interrupted.
 #[derive(Debug)]
 pub enum SendError {
-    /// The whole-send budget expired. A complete reply already obtained is
-    /// retained, including its status, META and server fingerprint. With no
-    /// receipt, delivery may be unknown after request transmission.
     WholeSendTimeout { receipt: Option<SendReceipt> },
-    /// A configured duration cannot be represented by the monotonic clock.
     InvalidTimeout(&'static str),
-    /// The request line would exceed the spec's 2048-byte ceiling. Per the
-    /// best-practices document, prompt the user to split the message.
     MessageTooLong { request_bytes: usize, max: usize },
-    /// The message contains a carriage return, which would terminate the
-    /// request line early (bare newlines are fine).
     MessageContainsCarriageReturn,
-    /// The recipient host could not be used as a TLS server name.
     InvalidHost(String),
-    /// The pinned fingerprint did not match the server's certificate.
     FingerprintMismatch { expected: String, found: String },
-    /// TLS configuration or handshake failure.
     Tls(String),
-    /// Connect / read / write failure.
     Io(String),
-    /// A step exceeded the timeout.
     Timeout(&'static str),
-    /// The server's response line did not parse.
     BadResponse(String),
 }
 
@@ -156,13 +106,10 @@ impl std::fmt::Display for SendError {
 
 impl std::error::Error for SendError {}
 
-/// Build the request line for `recipient` + `message`, enforcing the byte
-/// ceiling and the no-carriage-return rule.
 pub fn build_request(recipient: &MisfinAddress, message: &str) -> Result<String, SendError> {
     if message.contains('\r') {
         return Err(SendError::MessageContainsCarriageReturn);
     }
-    // Admit borrowed lengths before constructing the complete request.
     let request_bytes = [
         9,
         recipient.mailbox.len(),
@@ -186,9 +133,7 @@ pub fn build_request(recipient: &MisfinAddress, message: &str) -> Result<String,
     ))
 }
 
-/// Default allowance for each network step.
 pub const DEFAULT_STEP_TIMEOUT: Duration = Duration::from_secs(30);
-/// Default allowance shared by every network stage of a send.
 pub const DEFAULT_SEND_TIMEOUT: Duration = Duration::from_secs(120);
 
 fn validate_timeouts(step: Duration, whole: Duration) -> Result<(), SendError> {
@@ -206,7 +151,6 @@ fn validate_timeouts(step: Duration, whole: Duration) -> Result<(), SendError> {
     Ok(())
 }
 
-/// One fixed send deadline, with independent fresh deadlines for its steps.
 struct SendBudget {
     deadline: Instant,
     step_timeout: Duration,
@@ -242,7 +186,6 @@ impl SendBudget {
             .unwrap_or(self.deadline)
             .min(self.deadline);
         let result = tokio::time::timeout_at(deadline, operation).await;
-        // A ready future can run past a timer while it is being polled.
         self.check()?;
         if Instant::now() >= deadline {
             return Err(SendError::Timeout(name));
@@ -251,17 +194,6 @@ impl SendBudget {
     }
 }
 
-/// Deliver `message` (gemtext; bare newlines allowed) to `recipient` in one
-/// misfin transaction and return the server's reply.
-///
-/// This does not retry, follow redirects (30/31), or resend on temporary
-/// failure — per best practices those decisions belong to the user, so they
-/// surface in the [`SendReceipt`] for the caller to act on.
-///
-/// The whole-send budget never resets between steps. Cancellation drops the
-/// owned connection and performs no detached retry. After transmission, a
-/// timeout or cancellation may leave delivery unknown; cancellation cannot
-/// return an acknowledgement already received by the dropped future.
 pub async fn send(
     recipient: &MisfinAddress,
     message: &str,
@@ -303,8 +235,6 @@ pub async fn send(
         None => builder.with_no_client_auth(),
     };
     let connector = TlsConnector::from(Arc::new(config));
-    // Request, host, duration and TLS-material validation are local preflight.
-    // Every await below shares this one absolute network-transaction budget.
     let budget = SendBudget::new(timeout, send_timeout)?;
 
     let port = options.port.unwrap_or(MISFIN_PORT);
@@ -341,8 +271,6 @@ pub async fn send(
     if let Some(expected) = &options.expected_fingerprint
         && normalize_fingerprint(expected) != server_fingerprint
     {
-        // Preserve the definite trust refusal even if best-effort cleanup
-        // exhausts its step or whole budget. No message has been written.
         return Err(close_after_refusal(
             &mut tls,
             &budget,
@@ -383,8 +311,6 @@ where
     refusal
 }
 
-// Shared by the native TLS send and controlled carrier tests. A peer merely
-// withholding its own close-notify does not stall tokio-rustls shutdown.
 async fn finish_response<S>(
     stream: &mut S,
     budget: &SendBudget,
@@ -402,8 +328,6 @@ where
         meta,
         server_fingerprint,
     };
-    // Keep close-notify best effort, as before, but bounded by both policies.
-    // If the whole budget wins, retain the exact known response in the error.
     let _ = budget
         .step("TLS close", async {
             stream
@@ -421,8 +345,6 @@ where
     }
 }
 
-/// Read the response line: bytes up to the first CRLF, capped at the spec
-/// ceiling. The caller applies one step deadline across this entire read.
 async fn read_response_line<S>(stream: &mut S) -> Result<String, SendError>
 where
     S: tokio::io::AsyncRead + Unpin,
@@ -457,11 +379,6 @@ mod client_deadline_tests;
 #[path = "client_signature_tests.rs"]
 mod client_signature_tests;
 
-/// Misfin peers are self-signed, so certificate-chain validation is
-/// meaningless; trust is by fingerprint (TOFU / pinning), decided above the
-/// TLS layer. Never use this verifier for CA-anchored TLS. The handshake
-/// signature is still checked by rustls, so a fingerprint pin is only passed by
-/// a server holding the pinned certificate's key.
 #[derive(Debug)]
 struct AcceptAnySelfSigned {
     algorithms: WebPkiSupportedAlgorithms,

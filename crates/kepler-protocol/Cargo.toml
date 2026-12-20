@@ -12,9 +12,6 @@ categories = ["network-programming"]
 readme = "README.md"
 
 [features]
-# The wire grammar is dep-free and always compiled. The client needs a
-# runtime; TLS is separate again because kepler, unlike gemini, does not
-# mandate encryption: `kepler://` is plaintext and `keplers://` is not.
 default = ["client"]
 client = ["dep:tokio", "dep:url"]
 tls = ["client", "dep:rustls", "dep:tokio-rustls"]

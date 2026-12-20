@@ -1,5 +1,3 @@
-//! Native TLS admission and joined-shutdown behavior.
-
 use std::future;
 use std::io;
 use std::net::SocketAddr;

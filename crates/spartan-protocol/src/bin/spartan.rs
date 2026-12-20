@@ -1,5 +1,3 @@
-//! The `spartan` command-line tool (the `cli` feature): fetch, submit, serve.
-
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;

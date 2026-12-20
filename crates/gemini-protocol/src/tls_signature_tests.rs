@@ -1,6 +1,3 @@
-//! A pinned certificate is not enough: the server must prove it holds the
-//! certificate's private key by signing the handshake.
-
 use std::sync::Arc;
 
 use rustls::SupportedProtocolVersion;
@@ -11,9 +8,6 @@ use tokio::net::{TcpListener, TcpStream};
 use super::pinning_connector;
 use crate::tofu;
 
-/// Presents `cert` and signs the handshake with `key`. `CertifiedKey::new`
-/// does not check that they match, which lets a test play an impostor that
-/// replays a real server's public certificate.
 fn acceptor(
     cert: &rcgen::Certificate,
     key: &rcgen::KeyPair,

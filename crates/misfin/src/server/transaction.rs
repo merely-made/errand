@@ -21,7 +21,6 @@ pub(super) async fn handle_connection(
     receive(&mut tls, &dispatcher, peer_cert.as_ref(), &budget).await
 }
 
-// The same exchange runs over TLS and controlled carriers in deadline tests.
 pub(super) async fn receive<S>(
     stream: &mut S,
     dispatcher: &Dispatcher,
@@ -47,8 +46,6 @@ where
     budget.step("TLS close", stream.shutdown()).await
 }
 
-/// The outcome of reading a request line: the request without its CRLF, or a
-/// protocol violation the caller should answer with 59.
 enum RequestRead {
     Line(String),
     TooLong,
@@ -56,9 +53,6 @@ enum RequestRead {
     Incomplete,
 }
 
-/// Read the complete request line; the caller times the entire read once.
-/// A request that reaches the spec's 2048-byte ceiling without a CRLF is
-/// over-long (the ceiling includes the terminator).
 async fn read_request<S>(stream: &mut S) -> io::Result<RequestRead>
 where
     S: AsyncRead + Unpin,
@@ -80,8 +74,6 @@ where
     }
     match String::from_utf8(buf) {
         Ok(mut text) => {
-            // Only the observed wire terminator is framing. Bare newlines,
-            // including trailing message newlines, are valid message content.
             text.truncate(text.len() - 2);
             Ok(RequestRead::Line(text))
         }

@@ -1,6 +1,3 @@
-//! The `misfin` command-line tool (the `cli` feature): mint identities, send
-//! mail, run a mailserver, and read an inbox.
-
 use misfin::ExposeSecret;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -260,7 +257,6 @@ fn send_error_message(error: misfin::SendError) -> String {
         receipt: Some(receipt),
     } = error
     {
-        // The CLI converts errors to text, so retain the known reply here too.
         message.push_str(&format!(
             "\nserver reply: {} {}\nserver fingerprint: {}",
             receipt.status, receipt.meta, receipt.server_fingerprint

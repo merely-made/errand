@@ -1,13 +1,6 @@
-//! Gemmail (specification §4): text/gemini plus three metadata line types —
-//! sender (`<`), recipients (`:`), and timestamp (`@`). Only the first
-//! occurrence of each is parsed, per the spec.
-
 use super::helpers::split_once_whitespace;
 use super::{MisfinAddress, MisfinGemmail, MisfinSender};
 
-/// Parse gemmail text into its metadata and body. Metadata lines beyond the
-/// first of each type are left in the body verbatim (the spec: "Misfin
-/// utilites must only parse the first occurance of these lines").
 pub fn parse_gemmail(text: &str) -> MisfinGemmail {
     let mut sender = None;
     let mut recipients = None;
@@ -56,12 +49,6 @@ pub fn parse_gemmail(text: &str) -> MisfinGemmail {
 }
 
 impl MisfinGemmail {
-    /// Render this message back to gemmail text: sender line, recipients line,
-    /// and timestamp line (each only if present), followed by the body.
-    ///
-    /// Per the best-practices document, sender and timestamp lines are the
-    /// *receiving* mailserver's to add — a client composing fresh mail should
-    /// leave them `None` and let this render just recipients + body.
     pub fn to_gemtext(&self) -> String {
         let mut out = String::new();
         if let Some(sender) = &self.sender {
@@ -91,9 +78,6 @@ impl MisfinGemmail {
     }
 }
 
-/// The reply set for a received message, per specification §4.2: the sender
-/// (if present) followed by the recipients line's addresses, deduplicated,
-/// and never including `me` (the replier's own address).
 pub fn reply_recipients(gemmail: &MisfinGemmail, me: &MisfinAddress) -> Vec<MisfinAddress> {
     let mut out: Vec<MisfinAddress> = Vec::new();
     let mut push = |candidate: &MisfinAddress| {

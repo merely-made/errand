@@ -1,28 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The Guppy protocol (`guppy://`, UDP port 6775), via the
-//! [`guppy-protocol`](https://crates.io/crates/guppy-protocol) crate.
-//!
-//! Guppy (spec v0.4.4) answers a single-datagram URL request with either a
-//! special packet — `1 <prompt>` / `3 <url>` / `4 <error>` — or a chunked,
-//! per-packet-acknowledged success whose sequence numbers start at a random
-//! value. `guppy-protocol` owns that transaction (acks, retransmission,
-//! reassembly); this module maps its response onto errand's [`Response`].
-//!
-//! (An earlier in-house implementation here predated the crate and did not
-//! match spec v0.4.4 — it expected seq-0 headers with two-digit gemini-style
-//! codes. Replaced 2026-07-04.)
-
 use guppy_protocol::GuppyResponse;
 use url::Url;
 
 use crate::{Error, Response, Status};
 
-/// Fetch a `guppy://` URL over UDP.
 pub(crate) async fn fetch(url: &Url, options: &crate::FetchOptions) -> Result<Response, Error> {
     let response = guppy_protocol::fetch(url.as_str(), &native_options(options))
         .await
@@ -31,8 +11,6 @@ pub(crate) async fn fetch(url: &Url, options: &crate::FetchOptions) -> Result<Re
 }
 
 fn map_response(url: &Url, response: GuppyResponse) -> Response {
-    // Guppy has no numeric codes for success; the specials carry their real
-    // single digit (1 prompt / 3 redirect / 4 error).
     let (status, raw_status, meta, body) = match response {
         GuppyResponse::Success { mime, body } => (Status::Success, None, mime, body),
         GuppyResponse::Prompt { text } => (Status::Input, Some(1), text, Vec::new()),

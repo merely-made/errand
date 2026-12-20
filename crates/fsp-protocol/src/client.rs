@@ -1,28 +1,3 @@
-//! The FSP client: UDP, with FSP's own reliability on top.
-//!
-//! FSP carries its own sequencing and retransmission because UDP gives it
-//! none. Two rules drive this client:
-//!
-//! - the client **echoes the server's last key** in every request, and
-//! - the client **chooses the sequence** and the server echoes it back, which
-//!   is how a lost or stale reply is detected.
-//!
-//! A reply whose sequence does not match is discarded and the read continues,
-//! rather than being handed up as an answer to a question nobody asked.
-//!
-//! ```no_run
-//! # async fn run() -> Result<(), fsp_protocol::ClientError> {
-//! let mut session = fsp_protocol::Session::connect("fsp.example", None).await?;
-//!
-//! for entry in session.list("/pub").await? {
-//!     println!("{:?} {} ({} bytes)", entry.kind, entry.name, entry.size);
-//! }
-//! let bytes = session.get_file("/pub/readme.txt").await?;
-//! session.bye().await?;
-//! # Ok(())
-//! # }
-//! ```
-
 use std::time::Duration;
 
 use tokio::net::UdpSocket;
@@ -35,22 +10,15 @@ use crate::wire::{Direction, Header, Packet, checksum, decode, encode};
 
 mod exchange;
 
-/// The specification's minimum wait before a resend.
 pub const RESEND_AFTER: Duration = Duration::from_secs(1);
 
-/// Caller-owned byte and entry budgets. `Session::attempts` and
-/// `Session::timeout` retain their per-reply retry semantics. `MAX_PAYLOAD` is the client's block
-/// completion threshold, not a hard reply-data ceiling.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
-    /// Complete outgoing wire packet, including its 12-byte header.
     pub max_request_bytes: usize,
-    /// Complete incoming UDP datagram, including header, data and extra area.
     pub max_datagram_bytes: usize,
     pub max_data_bytes: usize,
     pub max_extra_bytes: usize,
     pub max_file_bytes: usize,
-    /// All directory reply data, including padding and end markers.
     pub max_directory_bytes: usize,
     pub max_directory_entries: usize,
 }
@@ -69,9 +37,6 @@ impl Default for Limits {
     }
 }
 
-/// Connection and operation policy. Every public operation receives a fresh
-/// allowance; one file/list allowance spans every block and retry. This is not
-/// an idle-session lifetime cap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
     pub limits: Limits,
@@ -91,22 +56,15 @@ impl Default for Options {
 pub enum ClientError {
     Connect(String),
     Io(String),
-    /// The reply did not decode.
     Protocol(String),
-    /// The server answered `CC_ERR`; the string is its message.
     Refused(String),
-    /// No valid reply arrived within the retry budget.
     TimedOut,
-    /// The complete operation exhausted its caller-selected allowance.
     OperationTimedOut,
-    /// An interrupted request left the server key uncertain; reconnect.
     SessionUnusable,
-    /// A configured byte or entry budget was exceeded; no prefix is returned.
     LimitExceeded {
         what: &'static str,
         max: usize,
     },
-    /// The next block position cannot be represented by the native u32 offset.
     OffsetOverflow,
 }
 
@@ -136,29 +94,22 @@ impl From<DecodeError> for ClientError {
     }
 }
 
-/// An FSP session: a socket plus the key and sequence bookkeeping.
 pub struct Session {
     socket: UdpSocket,
-    /// The server's last key, echoed back on every request.
     key: u16,
     sequence: u16,
     limits: Limits,
     operation_timeout: Duration,
-    /// Remains set when a request future is cancelled, expires, or fails before
-    /// an accepted reply makes the next server key known.
     in_flight: bool,
-    /// How many times a request is sent before giving up.
     pub attempts: u32,
     pub timeout: Duration,
 }
 
 impl Session {
-    /// Open a session to an FSP server.
     pub async fn connect(host: &str, port: Option<u16>) -> Result<Self, ClientError> {
         Self::connect_with_limits(host, port, Limits::default()).await
     }
 
-    /// Open a session with native byte/entry bounds and unchanged retry timing.
     pub async fn connect_with_limits(
         host: &str,
         port: Option<u16>,
@@ -175,8 +126,6 @@ impl Session {
         .await
     }
 
-    /// Open with caller-selected operation and size policy. The connect
-    /// allowance includes UDP setup and host resolution.
     pub async fn connect_with_options(
         host: &str,
         port: Option<u16>,
@@ -212,7 +161,6 @@ impl Session {
         Ok(session)
     }
 
-    /// The immutable budget snapshot selected when this session was opened.
     pub fn limits(&self) -> Limits {
         self.limits
     }
@@ -221,8 +169,6 @@ impl Session {
         self.operation_timeout
     }
 
-    /// Select the allowance for later operations. Zero is a local refusal;
-    /// changing policy cannot revive an interrupted session.
     pub fn set_operation_timeout(&mut self, timeout: Duration) -> Result<(), ClientError> {
         self.ensure_usable()?;
         validate_operation_timeout(timeout)?;
@@ -275,7 +221,6 @@ impl Session {
         Ok(length)
     }
 
-    /// The server version string.
     pub async fn version(&mut self) -> Result<String, ClientError> {
         let deadline = self.start_operation()?;
         let reply = self
@@ -286,7 +231,6 @@ impl Session {
         Ok(version)
     }
 
-    /// Fetch one block of a file at `offset`. An empty block is end of file.
     pub async fn get_file_block(
         &mut self,
         path: &str,
@@ -301,7 +245,6 @@ impl Session {
         Ok(reply.data)
     }
 
-    /// Fetch a whole file, block by block.
     pub async fn get_file(&mut self, path: &str) -> Result<Vec<u8>, ClientError> {
         let deadline = self.start_operation()?;
         let data = self.path_bytes(path)?;
@@ -334,9 +277,6 @@ impl Session {
         }
     }
 
-    /// List a directory. Raw block bytes (including padding/end markers) and
-    /// decoded entry count are independently bounded. Native SKIP padding moves
-    /// to the next packet; an explicit END marker completes the directory.
     pub async fn list(&mut self, path: &str) -> Result<Vec<DirEntry>, ClientError> {
         let deadline = self.start_operation()?;
         let data = self.path_bytes(path)?;
@@ -379,7 +319,6 @@ impl Session {
         }
     }
 
-    /// End the session politely.
     pub async fn bye(mut self) -> Result<(), ClientError> {
         let deadline = self.start_operation()?;
         self.request_until(Command::Bye, &[], 0, deadline).await?;

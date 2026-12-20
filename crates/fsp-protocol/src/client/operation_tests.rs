@@ -127,7 +127,7 @@ async fn full_file_and_directory_share_one_allowance_across_blocks() {
             session.list("/").await.unwrap_err()
         };
         assert_eq!(error, ClientError::OperationTimedOut);
-        task.await.unwrap(); // the delayed old-sequence reply is now queued
+        task.await.unwrap();
         assert!(session.in_flight);
         let sequence = session.sequence;
         assert_eq!(
@@ -190,7 +190,6 @@ async fn each_completed_operation_gets_a_fresh_allowance_after_idle_time() {
         let (second, peer) = asked(&server).await;
         assert_eq!(second.header.key, 41);
         assert_ne!(first.header.sequence, second.header.sequence);
-        // A queued old reply must not satisfy the next successful operation.
         answer(
             &server,
             peer,

@@ -1,47 +1,4 @@
-//! # gemini-protocol
-//!
-//! [Gemini](https://geminiprotocol.net/) (`gemini://`, port 1965) and the
-//! things its specification defines alongside it: the **gemtext** document
-//! grammar, trust-on-first-use certificate pinning, and the **titan://**
-//! upload companion.
-//!
-//! They share a crate because they share a spec. Gemtext is not a separate
-//! format that happens to travel over gemini; it is the format gemini defines,
-//! and titan is the write half of the same document space.
-//!
-//! ## Three layers, three costs
-//!
-//! | Layer | Feature | Pulls | What it gives you |
-//! |---|---|---|---|
-//! | [`gemtext`] | always on | nothing | the document grammar |
-//! | [`client`] | `client` | tokio, url | the exchange over *any* stream |
-//! | [`client::fetch`], [`tofu`], [`titan`] | `tls` *(default)* | rustls, ring | the ordinary internet client |
-//!
-//! The split is not ceremony. **Five other smolweb protocols serve
-//! `text/gemini` bodies** (spartan, guppy, scroll, misfin, and titan itself),
-//! so the grammar is the piece most consumers actually want, and it should
-//! never drag in a TLS stack to get it:
-//!
-//! ```toml
-//! gemini-protocol = { version = "0.1", default-features = false }
-//! ```
-//!
-//! And the request/response is transport-independent, so gemini over an
-//! already-encrypted carrier, such as a Reticulum link where the destination
-//! hash *is* the peer identity and there is no certificate to pin, needs
-//! `client` without `tls`.
-//!
-//! ## Parsing gemtext
-//!
-//! ```
-//! use gemini_protocol::gemtext::{GemLine, parse};
-//!
-//! let doc = parse("# Title\n=> gemini://example.org/ A link\n* an item\n");
-//!
-//! assert!(matches!(&doc[0], GemLine::Heading { level: 1, .. }));
-//! assert!(matches!(&doc[1], GemLine::Link { url, .. } if url == "gemini://example.org/"));
-//! ```
-
+#![cfg_attr(doctest, doc = include_str!("../tests/doctests.md"))]
 #![forbid(unsafe_code)]
 
 pub mod gemtext;

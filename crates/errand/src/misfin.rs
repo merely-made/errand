@@ -1,60 +1,22 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Misfin (`misfin://`, port 1958): gemini-style mail **send**, via the
-//! [`misfin`](https://crates.io/crates/misfin) crate's client (on the same
-//! ring provider this crate builds rustls with).
-//!
-//! Misfin is gemini-flavoured peer-to-peer mail: a single TLS transaction
-//! presenting a client certificate (the sender's identity *is* its
-//! certificate), a `misfin://<mailbox>@<host> <message>\r\n` request line,
-//! and a `<status> <meta>\r\n` reply. It is the write companion for mail, as
-//! [`titan`](crate::titan_upload) is for gemini.
-//!
-//! errand owns only the client side and the mapping onto [`Response`]. The
-//! certificate is supplied by the caller ([`ClientIdentity`]); errand never
-//! generates or stores certs — that is the sender's identity layer.
-//! **Receiving** misfin (serving a mailbox) is the misfin crate's `server`
-//! feature, outside errand's client-transport scope.
-
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use std::time::Duration;
 use url::Url;
 
 use crate::{Error, Response, Status};
 
-/// Misfin's well-known port.
 pub const MISFIN_PORT: u16 = 1958;
 
-/// Time budgets for one explicitly authorized mail send.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SendOptions {
-    /// Per-step connect/TLS/write/read timeout. `None` uses the native 30 seconds.
     pub timeout: Option<Duration>,
-    /// Whole-send budget, including connection cleanup. `None` uses 120 seconds.
-    /// Expiry can retain an acknowledgment in [`Error::MisfinSendTimeout`].
     pub send_timeout: Option<Duration>,
 }
 
-/// A client identity for a misfin send: the certificate chain + private key,
-/// in DER, supplied by the caller. The leaf comes first; further chain
-/// certificates (the spec's mailbox-signed-by-host setup) follow. The key
-/// must be PKCS#8 (the format Mere's vault-derived identities produce).
 pub struct ClientIdentity {
-    /// The client certificate chain (leaf first), DER-encoded.
     pub cert_chain: Vec<CertificateDer<'static>>,
-    /// The client private key, DER-encoded (PKCS#8).
     pub private_key: PrivateKeyDer<'static>,
 }
 
-/// Send `message` to a misfin `recipient` (`misfin://mailbox@host[:port]`),
-/// presenting `identity` as the client certificate. Returns the recipient
-/// host's gemini-format [`Response`] (2x delivered, 3x redirect, 4x/5x
-/// failure, 6x certificate). errand does not follow misfin redirects; the
-/// caller decides.
 pub async fn send(
     recipient: &Url,
     message: &str,
@@ -63,9 +25,6 @@ pub async fn send(
     send_with_options(recipient, message, identity, &SendOptions::default()).await
 }
 
-/// Send with caller-selected step and whole-send budgets. This does not retry,
-/// follow redirects, or resend after a timeout. A timeout or cancellation after
-/// writing may leave delivery uncertain; an observed receipt is retained.
 pub async fn send_with_options(
     recipient: &Url,
     message: &str,
@@ -85,8 +44,6 @@ pub async fn send_with_options(
             .skip(1)
             .map(|cert| cert.as_ref().to_vec())
             .collect(),
-        // The addr-spec omits the port; an explicit URL port is only the
-        // dial target.
         port: recipient.port(),
         timeout: options.timeout,
         send_timeout: options.send_timeout,
@@ -114,8 +71,6 @@ fn identity_material(identity: &ClientIdentity) -> Result<misfin::MisfinIdentity
     })
 }
 
-/// Map a misfin receipt onto errand's normalized response, by the status
-/// code's first digit (the same axis the gemini parser uses).
 fn map_receipt(url: &Url, receipt: misfin::SendReceipt) -> Response {
     let code = receipt.status.code();
     let status = match code / 10 {
@@ -130,7 +85,6 @@ fn map_receipt(url: &Url, receipt: misfin::SendReceipt) -> Response {
         status,
         raw_status: Some(code),
         meta: receipt.meta,
-        // A misfin reply is a single status line; there is no body.
         body: Vec::new(),
     }
 }

@@ -1,22 +1,3 @@
-//! The gopher server: read one selector line, answer with bytes, close.
-//!
-//! RFC 1436 gives the server no status channel at all, so a server that
-//! dislikes a request answers with an error *item* inside an ordinary menu
-//! rather than with a code. That is why [`Handler`] returns plain bytes.
-//!
-//! The request line carries up to three tab-separated fields, and reading all
-//! three is what lets one server answer both generations:
-//!
-//! ```text
-//! selector                       an ordinary RFC 1436 request
-//! selector <TAB> query           a type-7 search
-//! selector <TAB> query <TAB> +   a Gopher+ request (the query may be empty)
-//! ```
-//!
-//! When the third field is present the reply is framed with a Gopher+ header
-//! carrying the body's length, which this server writes for the handler. A
-//! handler therefore never has to know which generation asked.
-
 use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -29,21 +10,14 @@ use tokio::time::Instant;
 
 use crate::plus::PlusRequest;
 
-/// One gopher request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
-    /// The selector, exactly as sent. Note this does **not** carry the item
-    /// type: the type character lives in the URL a client resolved, not on the
-    /// wire, so a server routes on the selector alone.
     pub selector: String,
-    /// The search terms of a type-7 request, if any.
     pub search: Option<String>,
-    /// The Gopher+ form asked for, if this was a Gopher+ request.
     pub plus: Option<PlusRequest>,
     pub peer: SocketAddr,
 }
 
-/// The application seam: turn a [`Request`] into response bytes.
 pub trait Handler: Send + Sync + 'static {
     fn handle(&self, request: Request) -> impl Future<Output = Vec<u8>> + Send;
 }
@@ -58,20 +32,11 @@ where
     }
 }
 
-/// Server limits and timeouts.
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
-    /// Maximum request-line length. RFC 1436 does not cap it, so this is the
-    /// server protecting itself. Default 2048.
     pub max_request_line: usize,
-    /// Per-connection IO timeout. Default 30s.
     pub timeout: Duration,
-    /// Maximum number of accepted connection tasks. Default 32. Must be
-    /// nonzero. At capacity, accept pauses and pending peers are subject to OS
-    /// backlog limits.
     pub max_connections: usize,
-    /// One graceful-drain allowance after shutdown is observed. Default 5s.
-    /// Zero aborts immediately.
     pub shutdown_grace: Duration,
 }
 
@@ -86,15 +51,6 @@ impl Default for ServerConfig {
     }
 }
 
-/// Accept connections on `listener` and serve them through `handler` until
-/// `shutdown` resolves. At most [`ServerConfig::max_connections`] tasks are
-/// admitted; at capacity the listener stops accepting and the OS backlog
-/// applies. When shutdown is observed, the listener closes and admitted work
-/// drains for one fixed grace period before remaining tasks are aborted and
-/// joined. Signal shutdown and await this future for that joined guarantee.
-/// Dropping this future aborts its owned tasks but cannot await their joins.
-/// Cancellation does not roll back synchronous side effects already performed
-/// by a handler.
 pub async fn serve(
     listener: TcpListener,
     handler: impl Handler,
@@ -206,8 +162,6 @@ async fn handle_connection(
         }
         line.push(byte[0]);
         if line.len() >= config.max_request_line {
-            // No error channel exists in RFC 1436, so closing is the only
-            // honest answer to an over-long selector.
             return stream.shutdown().await;
         }
     }
@@ -222,8 +176,6 @@ async fn handle_connection(
     };
     let body = handler.handle(request).await;
 
-    // A Gopher+ request is answered with a Gopher+ header. The handler does
-    // not write it, because the length is the server's to count.
     if is_plus {
         stream
             .write_all(format!("+{}\r\n", body.len()).as_bytes())
@@ -233,9 +185,6 @@ async fn handle_connection(
     stream.shutdown().await
 }
 
-/// Split a request line into selector, search terms, and Gopher+ form.
-///
-/// The trailing CR is stripped; the fields are otherwise sent verbatim.
 pub fn parse_request(line: &[u8]) -> (String, Option<String>, Option<PlusRequest>) {
     let text = String::from_utf8_lossy(line);
     let text = text.trim_end_matches(['\r', '\n']);
@@ -271,7 +220,6 @@ mod tests {
 
     #[test]
     fn the_third_field_is_read_as_a_gopher_plus_form() {
-        // The spec's own shape: selector, empty search, then the token.
         let (selector, search, plus) = parse_request(b"/arc\t\t+\r\n");
         assert_eq!(selector, "/arc");
         assert_eq!(search, None, "an empty search field is not a search");
@@ -301,8 +249,6 @@ mod tests {
 
     #[test]
     fn what_the_client_writes_the_server_reads_back() {
-        // The client builds `{selector}\t{search}\t{token}`; this is the
-        // receipt that both halves of the crate agree on the wire.
         for form in [
             PlusRequest::Item(None),
             PlusRequest::Item(Some("text/plain".into())),

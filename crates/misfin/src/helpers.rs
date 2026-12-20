@@ -88,9 +88,6 @@ pub(super) fn from_hex_digit(byte: u8) -> Result<u8, String> {
 mod tests {
     use super::*;
 
-    /// The fingerprint is a wire value: a server returns it as the status-20
-    /// META and every identity record stores it. Pin the NIST vectors so a
-    /// crypto-row bump cannot quietly change the encoding underneath it.
     #[test]
     fn the_fingerprint_encoding_is_pinned() {
         assert_eq!(

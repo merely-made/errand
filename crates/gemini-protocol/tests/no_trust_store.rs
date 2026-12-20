@@ -1,14 +1,9 @@
-//! With no trust store installed, a TLS connection is refused before any
-//! socket is opened. Its own test binary, because the store is process-wide:
-//! no test here may install one.
 #![cfg(feature = "tls")]
 
 use std::net::TcpListener;
 
 use gemini_protocol::ClientError;
 
-/// A live loopback listener that never accepts on its own, so a connection
-/// attempt would be visible as a pending accept.
 fn listener() -> (TcpListener, u16) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();

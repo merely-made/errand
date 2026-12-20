@@ -1,6 +1,3 @@
-//! The guppy server: one UDP socket, per-peer sessions, windowed
-//! transmission with retransmit-until-acked, per spec v0.4.4.
-
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::hash::{BuildHasher, Hasher, RandomState};
@@ -15,23 +12,14 @@ use url::Url;
 use super::packet::{ClientDatagram, encode_continuation, encode_first, parse_client_datagram};
 use super::{GuppyResponse, MAX_REQUEST_BYTES, MAX_SEQ, MIN_SEQ};
 
-/// One guppy request, as handed to a [`Handler`].
 #[derive(Debug, Clone)]
 pub struct Request {
-    /// The requested URL, verbatim.
     pub url: Url,
-    /// The URL's path (`/` for an empty path).
     pub path: String,
-    /// The URL's query component, percent-decoded: the user's input from the
-    /// prompt flow, if any.
     pub input: Option<String>,
-    /// The client's socket address.
     pub peer: SocketAddr,
 }
 
-/// The application seam: turn a [`Request`] into a [`GuppyResponse`].
-/// `Success` bodies are chunked, transmitted, and retransmitted by the
-/// server; the other variants go out as single special packets.
 pub trait Handler: Send + Sync + 'static {
     fn handle(&self, request: Request) -> impl Future<Output = GuppyResponse> + Send;
 }
@@ -46,21 +34,12 @@ where
     }
 }
 
-/// Server tuning.
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
-    /// Body bytes per continuation packet. The spec recommends ≥ 512 for
-    /// large responses. Default 512.
     pub chunk_size: usize,
-    /// How many unacknowledged packets may be in flight per session (the
-    /// spec allows transmitting ahead of acks). Default 16.
     pub window: usize,
-    /// Retransmit unacknowledged packets after this long. Default 500ms.
     pub retransmit_after: Duration,
-    /// Drop sessions that have not completed within this long. Default 30s.
     pub session_timeout: Duration,
-    /// Refuse new sessions beyond this many concurrent peers (denial-of-
-    /// service protection, per the spec's sessions section). Default 1024.
     pub max_sessions: usize,
 }
 
@@ -77,30 +56,16 @@ impl Default for ServerConfig {
 }
 
 struct Session {
-    /// Every packet of the response, in seq order: `(seq, wire bytes)`.
     packets: Vec<(u32, Vec<u8>)>,
-    /// Index of the next packet never yet sent.
     next_unsent: usize,
-    /// Seqs sent but not yet acknowledged.
     unacked: BTreeSet<u32>,
     last_send: Instant,
     created: Instant,
-    /// Set when every packet is acknowledged; the session lingers briefly so
-    /// duplicate request packets stay ignored, per the spec.
     done_at: Option<Instant>,
 }
 
 const DONE_LINGER: Duration = Duration::from_secs(5);
 
-/// Serve guppy on `socket` through `handler` until `shutdown` resolves.
-///
-/// The handler runs inline on the receive loop (guppy serves small documents;
-/// a handler that must do slow work should do it elsewhere and answer fast).
-/// Shutdown cancels the entire owned loop, including a pending handler or
-/// datagram send. It discards sessions and releases the owned socket before
-/// returning; it does not drain outstanding acknowledgements or send a shutdown
-/// packet. Cancellation is cooperative and cannot preempt synchronous work or
-/// undo handler side effects already performed. No background tasks are spawned.
 pub async fn serve(
     socket: UdpSocket,
     handler: impl Handler,
@@ -110,8 +75,6 @@ pub async fn serve(
     run_until_shutdown(serve_loop(socket, handler, config), shutdown).await
 }
 
-// Guard the complete inline engine rather than only its next receive/tick.
-// One cancellation boundary therefore covers every handler and send await.
 async fn run_until_shutdown(
     operation: impl Future<Output = std::io::Result<()>>,
     shutdown: impl Future<Output = ()>,
@@ -175,8 +138,6 @@ async fn serve_loop(
                         }
                     }
                     ClientDatagram::Request(line) => {
-                        // Spec: additional request packets in a live session
-                        // are ignored.
                         if sessions.contains_key(&peer) {
                             continue;
                         }
@@ -233,12 +194,8 @@ fn parse_request(line: &str, peer: SocketAddr) -> Option<Request> {
     })
 }
 
-/// Chunk a success response into its packet sequence, starting at a random
-/// sequence number low enough that the EOF stays within [`MAX_SEQ`].
 fn build_session(mime: &str, body: &[u8], chunk_size: usize) -> Session {
     let chunk_size = chunk_size.max(1);
-    // First packet carries the first chunk; the rest are continuations; one
-    // more for EOF.
     let continuation_count = if body.len() > chunk_size {
         body.len().div_ceil(chunk_size) - 1
     } else {
@@ -258,7 +215,6 @@ fn build_session(mime: &str, body: &[u8], chunk_size: usize) -> Session {
         packets.push((seq, encode_continuation(seq, &body[offset..end])));
         offset = end;
     }
-    // End-of-file: a continuation with no data.
     packets.push((seq + 1, encode_continuation(seq + 1, &[])));
 
     Session {
@@ -271,8 +227,6 @@ fn build_session(mime: &str, body: &[u8], chunk_size: usize) -> Session {
     }
 }
 
-/// A dependency-free random first sequence number in
-/// `[MIN_SEQ, MAX_SEQ - total_packets]`.
 fn random_seq(total_packets: u32) -> u32 {
     let mut hasher = RandomState::new().build_hasher();
     hasher.write_u128(
@@ -285,7 +239,6 @@ fn random_seq(total_packets: u32) -> u32 {
     MIN_SEQ + (hasher.finish() % u64::from(span)) as u32
 }
 
-/// Send unsent packets until the window is full.
 async fn open_window(
     socket: &UdpSocket,
     peer: SocketAddr,
@@ -310,7 +263,6 @@ async fn acknowledge(
     seq: u32,
     config: &ServerConfig,
 ) {
-    // Duplicate acks are ignored per the spec (remove is idempotent).
     session.unacked.remove(&seq);
     if session.next_unsent == session.packets.len() && session.unacked.is_empty() {
         if session.done_at.is_none() {
@@ -322,8 +274,6 @@ async fn acknowledge(
 }
 
 async fn retransmit(socket: &UdpSocket, peer: SocketAddr, session: &mut Session) {
-    // Everything in flight and unacknowledged goes again (bounded by the
-    // window size).
     let unacked: Vec<u32> = session.unacked.iter().copied().collect();
     for seq in unacked {
         if let Ok(index) = session
@@ -336,8 +286,6 @@ async fn retransmit(socket: &UdpSocket, peer: SocketAddr, session: &mut Session)
     session.last_send = Instant::now();
 }
 
-/// A static-directory [`Handler`]: gemtext-first, `index.gmi` per directory,
-/// traversal-protected, prompt input ignored.
 #[derive(Debug, Clone)]
 pub struct FileHandler {
     root: PathBuf,

@@ -1,17 +1,6 @@
-//! Malformed input must fail, never panic.
-//!
-//! Everything this crate parses arrives from a peer, so the contract is not
-//! "well-formed input parses correctly" but "no input, however crafted,
-//! panics, hangs, or allocates without bound". A server that panics on a
-//! malformed request line is a remote denial of service with one packet.
-//!
-//! Deterministic rather than random: a crash found on Tuesday and not on
-//! Wednesday is not a regression test.
-
 use scorpion_protocol::document::{self, Block, BlockType, Encoding};
 use scorpion_protocol::{Header, Request};
 
-/// Deterministic pseudo-random bytes, stable across runs and platforms.
 fn noise(seed: u32, len: usize) -> Vec<u8> {
     (0..len as u32)
         .map(|i| {
@@ -25,9 +14,6 @@ fn noise(seed: u32, len: usize) -> Vec<u8> {
 
 #[test]
 fn arbitrary_bytes_never_panic_the_document_parser() {
-    // The block format is pure length-prefix parsing -- a 16-bit attribute
-    // length and a 24-bit body length, both attacker-controlled -- which is
-    // exactly where an unchecked add or a wrong-width read shows up.
     for seed in 0..4096u32 {
         for len in [0usize, 1, 2, 3, 5, 6, 7, 9, 17, 64] {
             let _ = document::parse(&noise(seed, len));
@@ -37,16 +23,12 @@ fn arbitrary_bytes_never_panic_the_document_parser() {
 
 #[test]
 fn a_declared_body_larger_than_the_input_allocates_nothing() {
-    // A block declaring the maximum 24-bit body, 16MB, inside seven bytes.
-    // This must be refused by comparing declared against available, not by
-    // allocating 16MB and discovering the shortfall.
     let bytes = [0x00u8, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0x41];
     assert_eq!(
         document::parse(&bytes),
         Err(document::DocumentError::Truncated)
     );
 
-    // Likewise a 65535-byte attribute inside four bytes.
     let bytes = [0x00u8, 0xFF, 0xFF, 0x41];
     assert_eq!(
         document::parse(&bytes),
@@ -56,8 +38,6 @@ fn a_declared_body_larger_than_the_input_allocates_nothing() {
 
 #[test]
 fn a_truncated_document_iterator_terminates() {
-    // The iterator must end after reporting truncation rather than yielding
-    // the same error forever, which would hang any `collect`.
     for seed in 0..256u32 {
         let bytes = noise(seed, 9);
         let count = document::Blocks::new(&bytes).take(1000).count();
@@ -88,8 +68,6 @@ fn every_truncation_of_a_valid_document_is_survivable() {
 
 #[test]
 fn a_link_url_of_arbitrary_bytes_never_panics() {
-    // `url()` truncates at a NUL and refuses non-ASCII. Both are slicing
-    // operations on attacker-controlled bytes.
     for seed in 0..512u32 {
         let block = Block::link(noise(seed, 24), noise(seed ^ 0xFF, 8), Encoding::Iso2022);
         let _ = block.url();
@@ -98,9 +76,6 @@ fn a_link_url_of_arbitrary_bytes_never_panics() {
 
 #[test]
 fn arbitrary_text_never_panics_the_request_parser() {
-    // A request line arrives from the network. Multi-byte UTF-8 in the first
-    // character is the classic slicing hazard here, because the subprotocol
-    // byte is read as a char and the remainder sliced after it.
     let cases = [
         "",
         " ",
@@ -135,16 +110,12 @@ fn arbitrary_text_never_panics_the_request_parser() {
         if let Ok(text) = core::str::from_utf8(&bytes) {
             let _ = Request::parse(text);
         }
-        // And the lossy form, which is always valid UTF-8 and often weird.
         let _ = Request::parse(&String::from_utf8_lossy(&bytes));
     }
 }
 
 #[test]
 fn arbitrary_text_never_panics_the_response_parser() {
-    // The status line's first two bytes are checked as ASCII digits, which is
-    // what makes byte offset 2 a safe char boundary. If that check were ever
-    // relaxed, `line.get(2..)` would start returning None on multi-byte input.
     let cases = [
         "",
         "2",
@@ -181,9 +152,6 @@ fn arbitrary_text_never_panics_the_response_parser() {
 
 #[test]
 fn a_status_line_with_a_multibyte_char_after_the_code_is_handled() {
-    // Offset 2 is a char boundary because bytes 0 and 1 were verified ASCII
-    // digits. The parse must therefore see the separator check, not silently
-    // drop the parameters.
     let header = Header::parse("20\u{e9}nonsense");
     assert!(
         header.is_err(),
@@ -193,8 +161,6 @@ fn a_status_line_with_a_multibyte_char_after_the_code_is_handled() {
 
 #[test]
 fn every_request_round_trips_through_its_own_wire_form() {
-    // Anything the parser accepts must survive being re-rendered and reparsed.
-    // A divergence here means the two halves disagree about the grammar.
     for seed in 0..2048u32 {
         let text = String::from_utf8_lossy(&noise(seed, 32)).into_owned();
         let Ok(request) = Request::parse(&text) else {

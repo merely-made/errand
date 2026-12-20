@@ -166,8 +166,6 @@ async fn public_listener_passes_configured_deadlines_and_gives_each_accept_a_fre
         identity.private_key_pkcs8_der.expose_secret().to_vec(),
         Vec::new(),
     );
-    // The whole allowance wins; neither listener idle time nor earlier peers
-    // consume the next accepted transaction's allowance.
     config.timeout = Duration::from_secs(3);
     config.receive_timeout = Duration::from_millis(700);
     let bound = crate::server::MisfinServer::new(config, MailboxStore::in_memory().unwrap())
@@ -195,6 +193,4 @@ async fn public_listener_passes_configured_deadlines_and_gives_each_accept_a_fre
     }
     stop.send(()).unwrap();
     listener.await.unwrap().unwrap();
-    // This observes the completed peers and accept-loop result only. It makes
-    // no claim that serve() joins still-running connection tasks on shutdown.
 }

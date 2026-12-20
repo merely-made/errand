@@ -1,5 +1,3 @@
-//! The spartan server: a TCP accept loop over a pluggable [`Handler`].
-
 use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -15,31 +13,19 @@ use super::Status;
 const DEFAULT_MAX_CONNECTIONS: usize = 32;
 const DEFAULT_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
-/// One parsed spartan request: the request line's three components plus the
-/// uploaded data block (empty for a plain fetch).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
-    /// The host the client addressed (spec §2: no port). Lets one server
-    /// serve several hosts; single-host handlers may ignore it.
     pub host: String,
-    /// The absolute, %-encoded request path (always begins with `/`).
     pub path: String,
-    /// The uploaded data block; empty when content-length was 0.
     pub data: Vec<u8>,
-    /// The client's socket address.
     pub peer: SocketAddr,
 }
 
-/// What a handler answers: one of the four spec responses.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpartanResponse {
-    /// `2 <mime>` + body.
     Success { mime: String, body: Vec<u8> },
-    /// `3 <absolute-path>` (same host only, per spec §3).
     Redirect { path: String },
-    /// `4 <message>`.
     ClientError { message: String },
-    /// `5 <message>`.
     ServerError { message: String },
 }
 
@@ -66,8 +52,6 @@ impl SpartanResponse {
     }
 }
 
-/// The application seam: turn a [`Request`] into a [`SpartanResponse`].
-/// Implemented for async closures.
 pub trait Handler: Send + Sync + 'static {
     fn handle(&self, request: Request) -> impl Future<Output = SpartanResponse> + Send;
 }
@@ -82,22 +66,12 @@ where
     }
 }
 
-/// Server limits and timeouts.
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
-    /// Maximum request-line length. The spec's grammar is unbounded; this is
-    /// the server protecting itself. Default 4096.
     pub max_request_line: usize,
-    /// Maximum accepted content-length for uploads. Requests declaring more
-    /// are answered `4` without reading the block. Default 4 MiB.
     pub max_upload: usize,
-    /// Per-connection IO timeout. Default 30s.
     pub timeout: Duration,
-    /// Maximum accepted connection tasks. At capacity, accept pauses and
-    /// pending peers are subject to OS backlog limits. Default 32.
     pub max_connections: usize,
-    /// One graceful-drain allowance after shutdown is observed. Default 5s;
-    /// zero aborts immediately.
     pub shutdown_grace: Duration,
 }
 
@@ -113,14 +87,6 @@ impl Default for ServerConfig {
     }
 }
 
-/// Accept connections on `listener` and serve them through `handler` until
-/// `shutdown` resolves. Each connection is one request-response, per spec §1.
-/// The listener is supplied already bound, so lifecycle config validation
-/// happens before the first accept. Shutdown closes the listener, drains
-/// accepted tasks for one grace window, then aborts and joins remaining tasks.
-/// Await this future for the joined guarantee; dropping it requests child
-/// cancellation but cannot await their joins. Task cancellation is
-/// cooperative: it cannot preempt synchronous handler work or undo effects.
 pub async fn serve(
     listener: TcpListener,
     handler: impl Handler,
@@ -227,14 +193,11 @@ async fn handle_connection(
     stream.shutdown().await
 }
 
-/// Read and parse one request. Protocol violations come back as
-/// `Ok(Err(message))` so the caller can answer `4`; IO failures are `Err`.
 async fn read_request(
     stream: &mut TcpStream,
     peer: SocketAddr,
     config: &ServerConfig,
 ) -> std::io::Result<Result<Request, String>> {
-    // Request line: bytes up to CRLF, capped.
     let mut line = Vec::with_capacity(128);
     let mut byte = [0u8; 1];
     loop {
@@ -257,7 +220,6 @@ async fn read_request(
     };
     let line = line.trim_end_matches(['\r', '\n']);
 
-    // host SP path SP content-length
     let mut parts = line.split(' ');
     let (Some(host), Some(path), Some(length), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
@@ -265,9 +227,6 @@ async fn read_request(
         return Ok(Err("Malformed request line.".to_string()));
     };
     if host.is_empty() || host.contains(':') {
-        // Spec §2: the port number is not included in the host component.
-        // (Bracketed IPv6 hosts contain ':' but no port marker we can tell
-        // apart cheaply; accept them.)
         if !(host.starts_with('[') && host.ends_with(']')) {
             return Ok(Err("Malformed host.".to_string()));
         }
@@ -407,7 +366,6 @@ mod tests {
             }
         })
         .await;
-        // Raw request with a relative path.
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let mut stream = TcpStream::connect(addr).await.unwrap();
         stream

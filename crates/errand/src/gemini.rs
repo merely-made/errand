@@ -1,28 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The gemini protocol (`gemini://`, port 1965), via the
-//! [`gemini-protocol`](https://crates.io/crates/gemini-protocol) crate.
-//!
-//! That crate owns the exchange, the gemtext grammar, and the real
-//! trust-on-first-use pinning; this module maps its response onto errand's
-//! cross-protocol [`Response`].
-//!
-//! The one deliberate flattening: gemini distinguishes temporary (`4x`) from
-//! permanent (`5x`) failure, and errand's [`Status`] has a single `Failure`
-//! because not every smolweb protocol draws that line. The exact code survives
-//! on `Response::raw_status`, so nothing is lost, and a caller that wants the
-//! distinction can read it there or use `gemini-protocol` directly.
-
 use tokio::io::{AsyncRead, AsyncWrite};
 use url::Url;
 
 use crate::{Error, Response, Status};
 
-/// Fetch a `gemini://` URL over TLS, with trust-on-first-use pinning.
 pub(crate) async fn fetch(
     url: &Url,
     identity: Option<gemini_protocol::ClientIdentity<'_>>,
@@ -35,7 +15,6 @@ pub(crate) async fn fetch(
     Ok(into_errand_response(url, response))
 }
 
-/// Fetch Gemini while exposing each successful body chunk before EOF.
 pub(crate) async fn fetch_streaming<F>(
     url: &Url,
     identity: Option<gemini_protocol::ClientIdentity<'_>>,
@@ -56,10 +35,6 @@ where
     Ok(into_errand_response(url, response))
 }
 
-/// Run a gemini request/response over an already-connected stream.
-///
-/// Transport-independent: an already-encrypted carrier needs no TLS, so a
-/// Reticulum link drives this same path with the TLS and TOFU layer absent.
 pub async fn exchange<S>(url: &Url, stream: &mut S) -> Result<Response, Error>
 where
     S: AsyncRead + AsyncWrite + Unpin,

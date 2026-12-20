@@ -1,68 +1,35 @@
-//! The misfin status-code vocabulary (specification §2), typed.
-
-/// The category of a status code, by its tens digit. Simple clients only need
-/// this much to know, broadly, what to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusCategory {
-    /// 1x — reserved; must not be sent by a misfin server.
     Reserved,
-    /// 2x — the message was delivered.
     Success,
-    /// 3x — resend to a different address (META).
     Redirect,
-    /// 4x — the request failed but may succeed if retried later.
     TemporaryFailure,
-    /// 5x — the request failed and should not be retried.
     PermanentFailure,
-    /// 6x — there was a problem with the client's certificate.
     AuthenticationFailure,
-    /// Anything outside the spec's categories.
     Unknown,
 }
 
-/// A misfin response status (specification §2). `Other` carries codes the spec
-/// does not define, preserving the wire value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MisfinStatus {
-    /// 20 — delivered; META is the recipient's certificate fingerprint.
     Delivered,
-    /// 30 — resend this message to the address in META.
     SendHereInstead,
-    /// 31 — the mailbox moved permanently to the address in META.
     SendHereForever,
-    /// 40 — transient server issue; resend later.
     TemporaryError,
-    /// 41 — the mailserver can't accept mail right now.
     ServerUnavailable,
-    /// 42 — a mailserver script errored on this message.
     CgiError,
-    /// 43 — a proxying problem that might resolve itself.
     ProxyingError,
-    /// 44 — rate limited; wait before sending more.
     SlowDown,
-    /// 45 — the mailbox isn't accepting mail right now.
     MailboxFull,
-    /// 50 — something is permanently wrong with the mailserver.
     PermanentError,
-    /// 51 — the mailbox doesn't exist.
     MailboxDoesNotExist,
-    /// 52 — the mailbox existed once, but doesn't anymore.
     MailboxGone,
-    /// 53 — this mailserver doesn't serve mail for that hostname.
     DomainNotServiced,
-    /// 59 — the request is malformed.
     BadRequest,
-    /// 60 — a certificate is required to send here.
     CertificateRequired,
-    /// 61 — the certificate is valid but not allowed to send to that mailbox.
     UnauthorizedSender,
-    /// 62 — the certificate has a problem (expired, or not a misfin identity).
     CertificateInvalid,
-    /// 63 — "you're a liar": the identity is known but the fingerprint changed.
     FingerprintChanged,
-    /// 64 — "prove it": reserved for an anti-spam challenge.
     ProveIt,
-    /// A status code the spec does not define.
     Other(u8),
 }
 
@@ -162,8 +129,6 @@ impl std::fmt::Display for MisfinStatus {
     }
 }
 
-/// Parse a response line (`<STATUS><SPACE><META>`, CRLF already stripped) into
-/// its status and META string. The META may be empty.
 pub fn parse_response_line(line: &str) -> Result<(MisfinStatus, String), String> {
     let line = line.trim_end_matches(['\r', '\n']);
     if line.len() < 2 || !line.is_char_boundary(2) {

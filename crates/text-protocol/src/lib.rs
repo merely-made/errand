@@ -1,71 +1,14 @@
-//! # text-protocol
-//!
-//! An implementation of the [Text Protocol](https://textprotocol.org/)
-//! (`text://`): the deliberately minimal one. Requests are an IRI and a CRLF;
-//! responses are one of **exactly three** status codes; every document is
-//! `text/plain;charset=utf-8`.
-//!
-//! The protocol advertises three transports, named after the crewed-flight
-//! programs, via DNS Service Discovery:
-//!
-//! | Port | Name | Carrier | Here |
-//! |---|---|---|---|
-//! | 1961 | Mercury | plain TCP | [`fetch`] (feature `client`) |
-//! | 1965 | Gemini | TLS | [`fetch_tls`] (feature `tls`) |
-//! | 1968 | Apollo | Noise (XX, Curve25519, ChaCha20-Poly1305, BLAKE2b) | **not implemented** |
-//!
-//! The Noise transport is not implemented because it would pull a Noise
-//! stack this crate does not otherwise need; the port and pattern are
-//! recorded so nobody has to rediscover them.
-//!
-//! ## The whole grammar
-//!
-//! ```text
-//! request  = IRI CRLF                      (UTF-8, NFC, absolute)
-//! response = "20" SP mimetype CRLF body    (success)
-//!          / "30" SP IRI CRLF              (redirect)
-//!          / "40" SP description CRLF      (error)
-//! ```
-//!
-//! A body is plain text whose only structure is the optional link line:
-//!
-//! ```text
-//! => text://textprotocol.org/license.txt rel=license CC0-1.0
-//! ```
-//!
-//! Tokens after the IRI are attributes when they contain `=` (`rel=license`)
-//! and label text otherwise; [`LinkLine`] carries both.
-//!
-//! ```
-//! use text_protocol::{Line, parse_body};
-//!
-//! let body = "hello\n=> text://example.org/a.txt rel=license CC0-1.0\n";
-//! let lines = parse_body(body);
-//!
-//! assert_eq!(lines[0], Line::Text("hello".into()));
-//! let Line::Link(link) = &lines[1] else { panic!() };
-//! assert_eq!(link.url, "text://example.org/a.txt");
-//! assert_eq!(link.attributes[0], ("rel".into(), "license".into()));
-//! assert_eq!(link.label.as_deref(), Some("CC0-1.0"));
-//! ```
-
+#![cfg_attr(doctest, doc = include_str!("../tests/doctests.md"))]
 #![forbid(unsafe_code)]
 
-/// Plain TCP, the port the spec names Mercury.
 pub const DEFAULT_PORT: u16 = 1961;
-/// TLS, the port the spec names Gemini.
 pub const DEFAULT_TLS_PORT: u16 = 1965;
-/// Noise, the port the spec names Apollo. Recorded, not implemented.
 pub const NOISE_PORT: u16 = 1968;
 
-/// The three status codes. There are no others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
-    /// `20`: success; the meta is the mimetype and a body follows.
     Ok,
-    /// `30`: redirect; the meta is the target IRI.
     Redirect,
-    /// `40`: error; the meta is a description.
     Nok,
 }
 
@@ -80,16 +23,12 @@ impl Status {
     }
 }
 
-/// A parsed response header.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Header {
     pub status: Status,
-    /// Mimetype, redirect target, or error description, by status.
     pub meta: String,
 }
 
-/// Parse a response header line (without its CRLF). `None` if it is not one
-/// of the three the protocol defines.
 pub fn parse_header(line: &str) -> Option<Header> {
     let line = line.trim_end_matches(['\r', '\n']);
     let (code, meta) = match line.split_once(' ') {
@@ -102,34 +41,23 @@ pub fn parse_header(line: &str) -> Option<Header> {
     })
 }
 
-/// Build a request line: the IRI and a CRLF, nothing else.
 pub fn request_line(iri: &str) -> String {
     format!("{iri}\r\n")
 }
 
-// ── The body ───────────────────────────────────────────────────────────────
-
-/// One line of a text-protocol body.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Line {
-    /// Ordinary text, verbatim.
     Text(String),
-    /// A `=>` link line.
     Link(LinkLine),
 }
 
-/// A link line: the IRI, its `key=value` attributes, and any label text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkLine {
     pub url: String,
-    /// Tokens containing `=`, split at the first one, in order.
     pub attributes: Vec<(String, String)>,
-    /// The remaining tokens joined by single spaces, or `None` if there were
-    /// none.
     pub label: Option<String>,
 }
 
-/// Parse a body into lines. Only `=>` is structural; everything else is text.
 pub fn parse_body(body: &str) -> Vec<Line> {
     body.lines()
         .map(|line| match line.strip_prefix("=>") {
@@ -146,8 +74,6 @@ fn parse_link(rest: &str) -> LinkLine {
     let mut label_parts = Vec::new();
     for token in tokens {
         match token.split_once('=') {
-            // An attribute, unless the label has already started: a label
-            // containing `=` stays label text.
             Some((key, value)) if label_parts.is_empty() && !key.is_empty() => {
                 attributes.push((key.to_string(), value.to_string()));
             }
@@ -161,8 +87,6 @@ fn parse_link(rest: &str) -> LinkLine {
     }
 }
 
-// ── Client ─────────────────────────────────────────────────────────────────
-
 #[cfg(feature = "client")]
 mod client;
 
@@ -172,16 +96,11 @@ pub use client::{
     fetch, fetch_with_limits, fetch_with_options,
 };
 
-/// Fetch over TLS (the port the spec names Gemini). Certificates are accepted
-/// without verification, stated rather than hidden: the protocol's own
-/// plain-TCP transport shows encryption is optional here, so TLS is
-/// confidentiality, not peer authentication.
 #[cfg(feature = "tls")]
 pub async fn fetch_tls(iri: &str) -> Result<Response, ClientError> {
     fetch_tls_with_limits(iri, &Limits::default()).await
 }
 
-/// Fetch over TLS with caller-owned size budgets and existing certificate policy.
 #[cfg(feature = "tls")]
 pub async fn fetch_tls_with_limits(iri: &str, limits: &Limits) -> Result<Response, ClientError> {
     fetch_tls_with_options(
@@ -194,7 +113,6 @@ pub async fn fetch_tls_with_limits(iri: &str, limits: &Limits) -> Result<Respons
     .await
 }
 
-/// Fetch over TLS with one deadline covering DNS, handshake, request and response.
 #[cfg(feature = "tls")]
 pub async fn fetch_tls_with_options(iri: &str, options: &Options) -> Result<Response, ClientError> {
     let limits = &options.limits;
@@ -262,8 +180,6 @@ mod tls {
             .map_err(|e| ClientError::Connect(format!("tls handshake: {e}")))
     }
 
-    /// Accepts any certificate; the handshake signature is still checked
-    /// against the presented certificate's key, by rustls.
     #[derive(Debug)]
     struct AcceptAny {
         algorithms: WebPkiSupportedAlgorithms,

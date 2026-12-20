@@ -1,5 +1,3 @@
-//! The nex server: read one selector line, answer with bytes, close.
-
 use std::future::Future;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -15,15 +13,12 @@ use tokio::time::Instant;
 const DEFAULT_MAX_CONNECTIONS: usize = 32;
 const DEFAULT_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
-/// One nex request: the selector path, exactly as sent (CR/LF trimmed).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
     pub path: String,
     pub peer: SocketAddr,
 }
 
-/// The application seam: turn a [`Request`] into response bytes. Nex has no
-/// status codes, so "not found" is whatever text the handler chooses.
 pub trait Handler: Send + Sync + 'static {
     fn handle(&self, request: Request) -> impl Future<Output = Vec<u8>> + Send;
 }
@@ -38,19 +33,11 @@ where
     }
 }
 
-/// Server limits and timeouts.
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
-    /// Maximum selector-line length (the spec is silent; this is the server
-    /// protecting itself). Default 2048.
     pub max_request_line: usize,
-    /// Per-connection IO timeout. Default 30s.
     pub timeout: Duration,
-    /// Maximum accepted connection tasks. At capacity, accept pauses and
-    /// pending peers are subject to OS backlog limits. Default 32.
     pub max_connections: usize,
-    /// One graceful-drain allowance after shutdown is observed. Default 5s;
-    /// zero aborts immediately.
     pub shutdown_grace: Duration,
 }
 
@@ -65,13 +52,6 @@ impl Default for ServerConfig {
     }
 }
 
-/// Accept connections on `listener` and serve them through `handler` until
-/// `shutdown` resolves. The listener is supplied already bound, so lifecycle
-/// config validation happens before the first accept. Shutdown closes the
-/// listener, drains accepted tasks for one grace window, then aborts and joins
-/// remaining tasks. Await this future for the joined guarantee; dropping it
-/// requests child cancellation but cannot await their joins. Task cancellation
-/// is cooperative: it cannot preempt synchronous handler work or undo effects.
 pub async fn serve(
     listener: TcpListener,
     handler: impl Handler,
@@ -168,8 +148,6 @@ async fn handle_connection(
     handler: Arc<impl Handler>,
     config: &ServerConfig,
 ) -> std::io::Result<()> {
-    // Selector: bytes up to LF (the spec's example is a telnet session, so
-    // accept bare LF as well as CRLF), capped.
     let mut line = Vec::with_capacity(64);
     let mut byte = [0u8; 1];
     loop {
@@ -184,7 +162,6 @@ async fn handle_connection(
         }
         line.push(byte[0]);
         if line.len() >= config.max_request_line {
-            // Over-long selector: nex has no error channel; just close.
             return stream.shutdown().await;
         }
     }
@@ -199,9 +176,6 @@ async fn handle_connection(
     stream.shutdown().await
 }
 
-/// A static-directory [`Handler`]. Directory selectors (empty or trailing
-/// `/`) serve a generated listing, or the directory's `index.nex` file when
-/// present. Traversal out of the root is refused with a plain-text message.
 #[derive(Debug, Clone)]
 pub struct FileHandler {
     root: PathBuf,
@@ -346,8 +320,6 @@ mod tests {
             label: None
         }));
 
-        // URL parsing normalizes dot segments away, so a hostile selector has
-        // to be sent raw — which is exactly what a hostile client would do.
         let escape = crate::fetch_path("example.test", 1900, "/../secret", &options_for(addr))
             .await
             .unwrap();

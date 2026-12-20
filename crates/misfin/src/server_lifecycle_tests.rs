@@ -1,5 +1,3 @@
-//! Admission and joined-shutdown behavior for the public Misfin listener.
-
 use crate::ExposeSecret;
 use std::future;
 use std::io;
@@ -148,7 +146,6 @@ fn finite_admission_and_grace_defaults_and_validation_precede_tls_setup() {
         ),
     }
 
-    // Zero grace is an explicit immediate-abort policy.
     let (config, _) = config_for("mark@example.test");
     let mut config = config;
     config.shutdown_grace = Duration::ZERO;
@@ -173,8 +170,6 @@ async fn an_incomplete_request_releases_the_only_admission_slot() {
         let _ = stop_rx.await;
     }));
 
-    // A completed TLS handshake proves the first connection was admitted.
-    // It remains blocked in request read until the peer is dropped below.
     let first = super::tests::test_tls_client(address).await;
     let sender = deterministic_identity(
         &[2; 32],
@@ -204,7 +199,7 @@ async fn an_incomplete_request_releases_the_only_admission_slot() {
         "the second TLS transaction must remain queued while the first occupies capacity"
     );
 
-    drop(first); // Failed/incomplete first request releases its JoinSet slot.
+    drop(first);
     let receipt = timeout(Duration::from_secs(5), second_send)
         .await
         .unwrap()
@@ -235,7 +230,7 @@ async fn shutdown_drains_admitted_mail_before_returning() {
 
     let sender = test_identity(3, "ana@other.test");
     let mut tls = identity_tls_client(address, &sender).await;
-    tokio::task::yield_now().await; // Let the server finish the admitted TLS handshake and wait for a request.
+    tokio::task::yield_now().await;
     stop_tx.send(()).unwrap();
     tls.write_all(b"misfin://mark@example.test during shutdown\r\n")
         .await
@@ -331,8 +326,6 @@ async fn shutdown_joins_a_peer_stalled_inside_the_tls_handshake() {
     client.write_tls(&mut hello).unwrap();
     let mut peer = tokio::net::TcpStream::connect(address).await.unwrap();
     peer.write_all(&hello).await.unwrap();
-    // A native ServerHello proves acceptance. Withhold the client's Finished,
-    // leaving the server inside its handshake when shutdown is signalled.
     assert_eq!(
         timeout(Duration::from_secs(3), peer.read_u8())
             .await
@@ -407,8 +400,6 @@ async fn dropping_serve_cancels_owned_peers_without_claiming_synchronous_join() 
     let mut peer = super::tests::test_tls_client(address).await;
     serve.abort();
     assert!(serve.await.unwrap_err().is_cancelled());
-    // Child abortion is requested by dropping the owned set. Await the peer
-    // separately, since dropping serve itself cannot await connection joins.
     assert_peer_closed(
         timeout(Duration::from_secs(2), peer.read_u8())
             .await

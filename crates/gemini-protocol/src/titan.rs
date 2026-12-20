@@ -1,25 +1,3 @@
-//! The Titan protocol (`titan://`, port 1965, <https://transjovian.org/titan>).
-//!
-//! Titan is the upload/write companion to Gemini. The client opens a TLS
-//! connection (same TOFU verifier as Gemini), sends a request line of the form
-//!
-//!   `<titan-url>;size=<n>[;mime=<type>][;token=<token>]\r\n`
-//!
-//! immediately followed by `<n>` bytes of body, then reads a Gemini-format
-//! response header (`<code> <meta>\r\n`) and optional body.
-//!
-//! ## Navigation (`fetch`)
-//!
-//! When the host navigates to a `titan://` URL without a payload (e.g. the user
-//! clicks a titan:// link), `fetch` sends a zero-byte upload. The server
-//! typically replies with a redirect (`30`/`31`) to the read location or a
-//! failure; whatever it returns is parsed as a Gemini response.
-//!
-//! ## Upload (`upload`)
-//!
-//! For actual writes, call [`upload`] directly with the body bytes, MIME type,
-//! and optional token.
-
 use tokio::io::AsyncWriteExt;
 use url::Url;
 
@@ -28,14 +6,10 @@ use crate::client::{
     tofu_connect_inner,
 };
 
-/// Titan shares gemini's port.
 pub const DEFAULT_PORT: u16 = 1965;
 
-/// Default cap for a Titan server's Gemini response body. Callers that expect
-/// larger receipts can use [`upload_with_options`].
 pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 
-/// Bounds applied while reading a Titan response.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UploadOptions {
     pub max_response_bytes: usize,
@@ -49,17 +23,10 @@ impl Default for UploadOptions {
     }
 }
 
-/// Navigate to a `titan://` URL by sending a zero-byte upload and returning the
-/// server's Gemini-format response.
 pub async fn fetch(url: &Url) -> Result<Response, ClientError> {
     upload_inner(url, &[], "", None, None, UploadOptions::default()).await
 }
 
-/// Upload `body` to `url` with the given `mime` type and optional `token`.
-/// Returns the server's Gemini-format response.
-///
-/// The request line is `<url>;size=<n>[;mime=<type>][;token=<token>]\r\n`
-/// followed immediately by the body bytes.
 pub async fn upload(
     url: &Url,
     body: &[u8],
@@ -69,7 +36,6 @@ pub async fn upload(
     upload_inner(url, body, mime, token, None, UploadOptions::default()).await
 }
 
-/// Upload with an explicit response-body bound.
 pub async fn upload_with_options(
     url: &Url,
     body: &[u8],
@@ -80,11 +46,6 @@ pub async fn upload_with_options(
     upload_inner(url, body, mime, token, None, options).await
 }
 
-/// Upload while presenting one caller-selected Gemini-family client identity.
-///
-/// The caller remains responsible for capsule scoping. Server trust still
-/// passes through the installed Gemini TOFU store before request bytes leave
-/// the process.
 pub async fn upload_with_identity(
     url: &Url,
     body: &[u8],
@@ -124,8 +85,6 @@ async fn upload_inner(
     upload_with_fetch_options(url, body, mime, token, identity, &bounds).await
 }
 
-/// Upload with separate total request, response header/body, and whole deadline bounds.
-/// The Titan request line still cannot exceed its native 1024-byte ceiling.
 pub async fn upload_with_fetch_options(
     url: &Url,
     body: &[u8],
@@ -224,8 +183,6 @@ fn request_size(url: &Url, body_len: usize, mime: &str, token: Option<&str>) -> 
         .saturating_add(2)
 }
 
-/// Build titan's request line:
-/// `<url>;size=<n>[;mime=<type>][;token=<token>]\r\n`.
 fn request_line(url: &Url, size: usize, mime: &str, token: Option<&str>) -> String {
     let mut request = format!("{url};size={size}");
     if !mime.is_empty() {

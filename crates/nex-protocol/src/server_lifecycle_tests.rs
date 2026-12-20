@@ -1,5 +1,3 @@
-//! Native connection admission and joined-shutdown checks for Nex.
-
 use std::future;
 use std::io;
 use std::sync::{

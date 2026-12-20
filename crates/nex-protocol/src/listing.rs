@@ -1,17 +1,9 @@
-//! The nex directory-listing format: plain text where each line beginning
-//! `=> ` followed by a URL is a link. The URL may be absolute or relative.
-
-/// One line of a directory listing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListingLine {
-    /// A `=> ` link line. The spec defines only the URL; text after the
-    /// first whitespace is preserved as a label by client convention.
     Link { url: String, label: Option<String> },
-    /// Any other line, verbatim.
     Text(String),
 }
 
-/// Parse a directory listing into its lines.
 pub fn parse_listing(text: &str) -> Vec<ListingLine> {
     text.lines()
         .map(|line| {
@@ -79,7 +71,6 @@ mod tests {
             parse_listing("=> ")[0],
             ListingLine::Text("=> ".to_string())
         );
-        // No space after the arrow: the spec requires "=> ".
         assert_eq!(
             parse_listing("=>about.txt")[0],
             ListingLine::Text("=>about.txt".to_string())

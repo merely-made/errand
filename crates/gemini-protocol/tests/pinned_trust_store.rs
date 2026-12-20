@@ -1,6 +1,3 @@
-//! With a pinning store installed, a first contact is pinned and a changed
-//! certificate on the same target is refused. Its own test binary, because
-//! the store is process-wide.
 #![cfg(feature = "tls")]
 
 use std::sync::Arc;
@@ -37,8 +34,6 @@ async fn a_changed_certificate_is_refused_once_pinned() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
 
-    // Two connections to one target, each answered with a different
-    // certificate. The second server records whether any request arrived.
     let server = tokio::spawn(async move {
         let (tcp, _) = listener.accept().await.unwrap();
         let mut tls = acceptor().accept(tcp).await.unwrap();

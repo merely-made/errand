@@ -1,15 +1,9 @@
-//! A static-file [`Handler`]: serve a directory tree, gemtext-first.
-
 use std::path::{Path, PathBuf};
 
 use percent_encoding::percent_decode_str;
 
 use super::server::{Handler, Request, SpartanResponse};
 
-/// Serves files under a root directory. A path ending in `/` serves that
-/// directory's `index.gmi`. Uploads are refused with a client error (bring
-/// your own [`Handler`] for upload endpoints). Requests that %-decode to
-/// something escaping the root are refused.
 #[derive(Debug, Clone)]
 pub struct FileHandler {
     root: PathBuf,
@@ -38,7 +32,6 @@ impl FileHandler {
     }
 }
 
-/// The extension → MIME table (spartan's preferred document is gemtext).
 fn mime_for(path: &Path) -> &'static str {
     match path
         .extension()
@@ -72,8 +65,6 @@ impl Handler for FileHandler {
                 message: "Bad path.".to_string(),
             };
         };
-        // A bare directory hit (no trailing slash) redirects to the slash
-        // form, so relative links inside the document resolve correctly.
         if path.is_dir() {
             return SpartanResponse::Redirect {
                 path: format!("{}/", request.path),

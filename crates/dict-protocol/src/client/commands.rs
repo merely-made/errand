@@ -1,5 +1,3 @@
-//! Typed dictionary commands over the existing budgeted session.
-
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::time::timeout_at;
 
@@ -10,10 +8,6 @@ impl<S> Session<S>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    /// `SHOW DB`: the databases this server offers.
-    ///
-    /// An empty list is a legitimate answer (`554 no databases present`), not
-    /// an error.
     pub async fn databases(&mut self) -> Result<Vec<Database>, ClientError> {
         let deadline = self.begin_operation("SHOW DB")?;
         let result = timeout_at(deadline, self.databases_inner()).await;
@@ -34,7 +28,6 @@ where
         }
     }
 
-    /// `SHOW STRAT`: the matching strategies this server supports.
     pub async fn strategies(&mut self) -> Result<Vec<Database>, ClientError> {
         let deadline = self.begin_operation("SHOW STRAT")?;
         let result = timeout_at(deadline, self.strategies_inner()).await;
@@ -55,11 +48,6 @@ where
         }
     }
 
-    /// `DEFINE database word`. Use `"*"` for every database, `"!"` for the
-    /// first that matches.
-    ///
-    /// No match is an empty vector rather than an error: `552` means the word
-    /// is absent, which is an answer.
     pub async fn define(
         &mut self,
         database: &str,
@@ -79,7 +67,6 @@ where
             _ => return Err(refused(status)),
         }
 
-        // Then one 151-plus-text-block per definition, ending with a 250.
         let mut definitions = Vec::new();
         loop {
             let status = self.read_status().await?;
@@ -107,7 +94,6 @@ where
         }
     }
 
-    /// `MATCH database strategy word`.
     pub async fn matches(
         &mut self,
         database: &str,
@@ -134,7 +120,6 @@ where
         }
     }
 
-    /// `CLIENT text`: announce who is calling. Servers log it; none require it.
     pub async fn announce(&mut self, text: &str) -> Result<(), ClientError> {
         self.check_command_parts(&["CLIENT ", text])?;
         let line = format!("CLIENT {text}");
@@ -143,7 +128,6 @@ where
         self.finish_operation(deadline, result)
     }
 
-    /// `QUIT`, consuming the session.
     pub async fn quit(mut self) -> Result<(), ClientError> {
         let deadline = self.begin_operation("QUIT")?;
         let result = timeout_at(deadline, self.success_command("QUIT")).await;

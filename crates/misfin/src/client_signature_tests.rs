@@ -1,8 +1,3 @@
-//! Accepting any self-signed certificate still requires the server to prove
-//! it holds the presented certificate's private key by signing the handshake;
-//! otherwise anyone replaying a mailbox's public certificate passes its
-//! fingerprint pin.
-
 use crate::ExposeSecret;
 use std::sync::Arc;
 
@@ -30,8 +25,6 @@ fn identity(seed: u8) -> (Vec<u8>, Vec<u8>) {
     )
 }
 
-/// Presents `cert` and signs the handshake with `key`. `CertifiedKey::new`
-/// does not check that they match, which lets a test play an impostor.
 fn acceptor(
     cert: &[u8],
     key: &[u8],

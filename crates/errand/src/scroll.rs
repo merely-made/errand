@@ -1,31 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The scroll protocol (`scroll://`, port 5699), via the
-//! [`scroll-protocol`](https://crates.io/crates/scroll-protocol) crate.
-//!
-//! That crate owns the exchange, the scrolltext grammar, and the language
-//! negotiation; this module maps its response onto errand's cross-protocol
-//! [`Response`].
-//!
-//! Two deliberate flattenings, both recoverable. [`fetch`] sends **no language
-//! preference** (the server picks its default), and the success metadata
-//! (author, publish date, modification date) does not fit errand's normalized
-//! `Response` — but the UDC classification survives on
-//! [`Response::raw_status`], because scroll carries it in the status code
-//! itself. A caller that wants languages, metadata, or abstracts uses
-//! [`fetch_with`] (exported as `errand::scroll_fetch`), which returns the
-//! protocol crate's own types, exactly as `titan_upload` and `misfin_send`
-//! already do for their protocols.
-
 use url::Url;
 
 use crate::{Error, Response, Status};
 
-/// Fetch a `scroll://` URL with no language preference.
 pub(crate) async fn fetch(url: &Url, options: &crate::FetchOptions) -> Result<Response, Error> {
     let response =
         scroll_protocol::fetch_with_options(url.as_str(), &[], false, &native_options(options))
@@ -34,10 +10,6 @@ pub(crate) async fn fetch(url: &Url, options: &crate::FetchOptions) -> Result<Re
     Ok(into_errand_response(url, response))
 }
 
-/// Fetch with the full scroll surface: language preferences (BCP47, most
-/// preferred first) and, when `metadata` is set, the resource's abstract
-/// instead of its body. Returns the protocol crate's own response, with
-/// author, dates, and UDC class intact.
 pub async fn fetch_with(
     url: &str,
     languages: &[&str],
@@ -54,8 +26,6 @@ fn into_errand_response(url: &Url, response: scroll_protocol::Response) -> Respo
         Header::Success(header) => Response {
             url: url.clone(),
             status: Status::Success,
-            // The UDC class rides here: scroll's 24 is "general", 27 is
-            // "arts", and the second digit is the classification.
             raw_status: Some(header.code),
             meta: header.mimetype,
             body: response.body,
@@ -90,7 +60,6 @@ fn map_error(error: scroll_protocol::ClientError) -> Error {
     }
 }
 
-/// Full native Scroll metadata with caller limits.
 pub async fn fetch_with_options(
     url: &str,
     languages: &[&str],

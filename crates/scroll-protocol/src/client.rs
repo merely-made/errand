@@ -1,35 +1,9 @@
-//! The scroll client.
-//!
-//! One request per connection, like gemini: send the URI and language list,
-//! read the header, read the body to EOF. TLS is mandatory and the trust
-//! posture is the spec's own words, "TOFU is used, similarly to Gemini" — so
-//! the TLS half rides [`gemini_protocol::tofu_connect`], and a host that
-//! installs one [`TofuStore`](gemini_protocol::TofuStore) has installed it
-//! for both protocols.
-//!
-//! ```no_run
-//! # #[cfg(feature = "tls")]
-//! # async fn run() -> Result<(), scroll_protocol::ClientError> {
-//! let page = scroll_protocol::fetch("scroll://example.net/", &["en"], false).await?;
-//!
-//! if let scroll_protocol::Header::Success(header) = &page.header {
-//!     println!("{} by {:?}", header.mimetype, header.author);
-//!     for line in scroll_protocol::scrolltext::parse(&String::from_utf8_lossy(&page.body)) {
-//!         println!("{line:?}");
-//!     }
-//! }
-//! # Ok(())
-//! # }
-//! ```
-
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 #[cfg(feature = "tls")]
 use crate::wire::DEFAULT_PORT;
 use crate::wire::{Header, Status, finish_success, parse_status_line, request_line};
 
-/// Caller-owned bounds for one complete exchange, including connection setup.
-/// Byte budgets include CRLF for request/header lines; body bytes are separate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FetchOptions {
     pub timeout: std::time::Duration,
@@ -48,16 +22,13 @@ impl Default for FetchOptions {
     }
 }
 
-/// What can go wrong.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientError {
     BadUrl(String),
     Connect(String),
     Io(String),
-    /// The whole exchange deadline expired.
     Timeout,
     Protocol(String),
-    /// The host's pinned certificate changed; nothing was sent.
     CertificateChanged {
         host: String,
         pinned: String,
@@ -102,25 +73,17 @@ impl From<gemini_protocol::ClientError> for ClientError {
     }
 }
 
-/// One scroll response.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Response {
     pub header: Header,
-    /// The body for a success (or the abstract, for a metadata request).
-    /// Empty for every other class.
     pub body: Vec<u8>,
 }
 
-/// Fetch a `scroll://` URL over TLS with TOFU pinning.
-///
-/// `languages` are BCP47 tags, most preferred first. `metadata` asks for the
-/// resource's abstract rather than its body.
 #[cfg(feature = "tls")]
 pub async fn fetch(url: &str, languages: &[&str], metadata: bool) -> Result<Response, ClientError> {
     fetch_with_options(url, languages, metadata, &FetchOptions::default()).await
 }
 
-/// Fetch with caller-owned bounds, retaining all native metadata.
 #[cfg(feature = "tls")]
 pub async fn fetch_with_options(
     url: &str,
@@ -153,10 +116,6 @@ pub async fn fetch_with_options(
     .map_err(|_| ClientError::Timeout)?
 }
 
-/// Run the exchange over any connected stream.
-///
-/// Transport-independent, like gemini's: an already-encrypted carrier needs
-/// no TLS of its own.
 pub async fn exchange<S>(
     url: &str,
     languages: &[&str],
@@ -169,7 +128,6 @@ where
     exchange_with_options(url, languages, metadata, stream, &FetchOptions::default()).await
 }
 
-/// Stream exchange with independently bounded request, metadata lines, and body.
 pub async fn exchange_with_options<S>(
     url: &str,
     languages: &[&str],
@@ -208,7 +166,6 @@ where
             });
         }
 
-        // A success carries three metadata lines before the body.
         let author = read_line(stream, options.max_header_line_bytes).await?;
         let published = read_line(stream, options.max_header_line_bytes).await?;
         let modified = read_line(stream, options.max_header_line_bytes).await?;
@@ -240,8 +197,6 @@ where
     .map_err(|_| ClientError::Timeout)?
 }
 
-/// Read one CRLF-terminated header line, byte-wise so the body that follows
-/// is never swallowed by a buffered reader.
 async fn read_line<S>(stream: &mut S, max: usize) -> Result<String, ClientError>
 where
     S: AsyncRead + Unpin,

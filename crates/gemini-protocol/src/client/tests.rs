@@ -67,7 +67,6 @@ async fn caller_identity_is_presented_in_the_tls_handshake() {
     use tokio::net::TcpListener;
     use tokio_rustls::TlsAcceptor;
 
-    // This test is about the client certificate, not server trust.
     crate::set_trust_store(Arc::new(crate::PermissiveTofu));
     let server_key = KeyPair::generate().unwrap();
     let server_cert = CertificateParams::new(vec!["localhost".into()])
@@ -156,8 +155,6 @@ fn redirect_meta_is_the_target_and_body_is_dropped() {
 
 #[test]
 fn temporary_and_permanent_failure_stay_apart() {
-    // The distinction a client needs in order to know whether retrying is
-    // sensible, and the one a flattened `Failure` throws away.
     let temporary = parse_response(b"44 slow down\r\n").unwrap();
     assert_eq!(temporary.status, Status::TemporaryFailure);
     assert_eq!(temporary.code, 44);
@@ -212,9 +209,6 @@ fn an_undefined_status_class_is_refused() {
 
 #[tokio::test]
 async fn exchange_runs_over_any_stream() {
-    // A mock capsule over an in-memory duplex: no TCP, no TLS. This is the
-    // proof the exchange is transport-independent, and the exact code path
-    // a Reticulum `LinkStream` (also `AsyncRead + AsyncWrite`) drives.
     let (client, mut server) = tokio::io::duplex(4096);
     let url = Url::parse("gemini://capsule.example/hello").unwrap();
 
@@ -226,7 +220,6 @@ async fn exchange_runs_over_any_stream() {
             .write_all(b"20 text/gemini\r\n# Hello over an arbitrary stream\n")
             .await
             .unwrap();
-        // Close so the client's read-to-EOF completes.
         server.shutdown().await.unwrap();
     });
 

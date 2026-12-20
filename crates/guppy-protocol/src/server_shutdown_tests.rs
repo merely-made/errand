@@ -1,5 +1,3 @@
-//! Shutdown cancellation and native UDP session regression controls.
-
 use std::future;
 use std::io;
 use std::net::SocketAddr;
@@ -41,7 +39,6 @@ async fn stop_server((address, stop, task): Running) {
         .unwrap()
         .unwrap()
         .unwrap();
-    // The supplied socket is owned by serve, with no other server handles.
     let rebound = UdpSocket::bind(address).await.unwrap();
     drop(rebound);
 }
@@ -172,8 +169,6 @@ async fn pending_inline_handler_is_dropped_without_parallel_peer_work_or_rollbac
 
 #[tokio::test]
 async fn whole_engine_guard_cancels_pending_io_and_preserves_existing_partial_output() {
-    // UDP kernel send backpressure is not forced here. This exercises the same
-    // outer guard with deterministic, genuinely pending AsyncWrite I/O.
     let (mut writer, mut reader) = tokio::io::duplex(1);
     let drops = Arc::new(AtomicUsize::new(0));
     let guards = drops.clone();
@@ -294,7 +289,6 @@ async fn window_ack_duplicates_retransmission_and_completed_linger_keep_native_s
             seq: first + 1,
             data: b"cd".to_vec()
         }));
-    // A live duplicate request does not dispatch a second handler or reset seq.
     request(&peer, running.0, "/data?hello%20world").await;
     quiet(&peer, Duration::from_millis(150)).await;
     let resent = [wire(&peer).await, wire(&peer).await];
@@ -311,8 +305,8 @@ async fn window_ack_duplicates_retransmission_and_completed_linger_keep_native_s
             data: b"ef".to_vec()
         }
     );
-    ack(&peer, running.0, first).await; // Duplicate ACK, still a full window.
-    ack(&peer, running.0, 1).await; // Unknown in-session ACK.
+    ack(&peer, running.0, first).await;
+    ack(&peer, running.0, 1).await;
     quiet(&peer, Duration::from_millis(150)).await;
     ack(&peer, running.0, first + 1).await;
     assert_eq!(
@@ -460,7 +454,6 @@ async fn shutdown_discards_unacked_session_without_waiting_for_eof_ack() {
         "unacknowledged packet retransmits before stop"
     );
     stop_server(running).await;
-    // Sent UDP datagrams cannot be recalled; drain any already queued packet.
     let mut bytes = [0; 4096];
     while timeout(Duration::from_millis(50), peer.recv_from(&mut bytes))
         .await

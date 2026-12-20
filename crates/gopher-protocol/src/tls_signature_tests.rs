@@ -1,6 +1,3 @@
-//! Accepting any certificate still requires the server to prove it holds the
-//! presented certificate's private key by signing the handshake.
-
 use std::sync::Arc;
 
 use rustls::SupportedProtocolVersion;
@@ -8,9 +5,6 @@ use rustls::pki_types::PrivatePkcs8KeyDer;
 use rustls::sign::{CertifiedKey, SingleCertAndKey};
 use tokio::net::TcpListener;
 
-/// Presents `cert` and signs the handshake with `key`. `CertifiedKey::new`
-/// does not check that they match, which lets a test play an impostor that
-/// replays a real server's public certificate.
 fn acceptor(
     cert: &rcgen::Certificate,
     key: &rcgen::KeyPair,

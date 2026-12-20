@@ -1,5 +1,3 @@
-//! Bounded response framing for exact, unknown-length and partial bodies.
-
 use std::io;
 
 use tokio::io::{AsyncRead, AsyncReadExt};
@@ -26,7 +24,6 @@ where
         });
     }
 
-    // `success()` is Some here because the class was just checked.
     let declared = match header.success() {
         Some(Ok(success)) => success.size,
         Some(Err(error)) => return Err(error.into()),
@@ -34,15 +31,8 @@ where
     };
 
     let body = if header.status == crate::Status::PARTIAL {
-        // A range response: the declared size describes the file, so the
-        // range decides how much to read. Read *up to* that much rather than
-        // exactly, because a range running past the end of the file is
-        // answered with what exists, which is fewer bytes than were asked for
-        // and is not an error.
         match requested_range.and_then(|range| range.len()) {
             Some(length) if length <= limits.max_body => {
-                // The range is a frame boundary: probing beyond it would eat
-                // the next status line on an interactive connection.
                 let mut body = Vec::new();
                 stream.take(length).read_to_end(&mut body).await?;
                 body
@@ -74,9 +64,6 @@ where
                     Err(error) => return Err(error.into()),
                 }
             }
-            // The server does not know either, so end of stream is the end of
-            // the file. The cap keeps a server that never stops from filling
-            // memory.
             Size::Unknown => read_to_end_capped(stream, limits.max_body).await?,
         }
     };
@@ -84,7 +71,6 @@ where
     Ok(Response { header, body })
 }
 
-/// Read to end of stream, refusing to buffer more than `cap` bytes.
 async fn read_to_end_capped<S>(stream: &mut S, cap: u64) -> Result<Vec<u8>, ClientError>
 where
     S: AsyncRead + Unpin,
@@ -92,8 +78,6 @@ where
     let mut body = Vec::new();
     let mut chunk = [0u8; 8192];
     loop {
-        // One sentinel byte distinguishes exact-fit EOF from overflow. It is
-        // never appended, and a peer cannot force cap+1 body storage.
         let remaining = cap.saturating_sub(body.len() as u64);
         let count = remaining.saturating_add(1).min(chunk.len() as u64) as usize;
         let read = stream.read(&mut chunk[..count]).await?;
@@ -110,7 +94,6 @@ where
     }
 }
 
-/// Read one CRLF-terminated line, refusing anything over `max`.
 async fn read_line<S>(stream: &mut S, max: usize) -> Result<String, ClientError>
 where
     S: AsyncRead + Unpin,

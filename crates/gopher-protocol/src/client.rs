@@ -1,38 +1,11 @@
-//! The gopher client (`gopher://`, port 70).
-//!
-//! A gopher URL is `gopher://host/<type><selector>`: the first path character is
-//! the item type, the rest is the selector sent verbatim. The request is just
-//! the selector and a CRLF; a type-7 search appends the query after a TAB.
-//!
-//! Gopher has no status line. Every reply is a body, and the item type is the
-//! only hint about what the bytes are, so the client reports a best-effort
-//! MIME alongside them rather than inventing a status the protocol lacks.
-//!
-//! ```no_run
-//! # async fn run() -> Result<(), gopher_protocol::ClientError> {
-//! let reply = gopher_protocol::fetch("gopher://gopher.floodgap.com/1/").await?;
-//! if reply.mime == "application/gopher-menu" {
-//!     for item in gopher_protocol::parse_menu(&String::from_utf8_lossy(&reply.body)) {
-//!         println!("{:?} {}", item.kind, item.display);
-//!     }
-//! }
-//! # Ok(())
-//! # }
-//! ```
-
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use url::Url;
 
 use crate::plus::{AttributeBlock, MalformedHeader, PlusHeader, parse_attributes, parse_header};
 
-// Re-exported so `client::PlusRequest` remains a valid path after the type
-// moved to `plus`, where it belongs: a request form is protocol vocabulary,
-// not client machinery, and the server needs it too.
 pub use crate::plus::PlusRequest;
 
-/// Caller-owned bounds for one complete exchange, including connection setup.
-/// Byte budgets include CRLF for request/header lines; body bytes are separate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FetchOptions {
     pub timeout: std::time::Duration,
@@ -51,27 +24,16 @@ impl Default for FetchOptions {
     }
 }
 
-/// Gopher's well-known port.
 pub const DEFAULT_PORT: u16 = 70;
 
-/// What can go wrong fetching a gopher resource. Server refusals remain error
-/// items in the native menu body; `Protocol` reports local byte-budget failures.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientError {
-    /// The URL could not be parsed, or it lacks a host.
     BadUrl(String),
-    /// The TCP connection could not be established.
     Connect(String),
-    /// A read or write failed mid-exchange.
     Io(String),
-    /// The whole exchange deadline expired.
     Timeout,
-    /// A configured byte budget was exceeded.
     Protocol(String),
-    /// A Gopher+ reply did not begin with a well-formed header. Only Gopher+
-    /// transactions can produce this; plain RFC 1436 replies have no header.
     BadPlusHeader(String),
-    /// A Gopher+ server answered `--1`. The string is the error text it sent.
     PlusError(String),
 }
 
@@ -97,26 +59,16 @@ impl std::fmt::Display for ClientError {
 
 impl std::error::Error for ClientError {}
 
-/// One gopher reply: the body, plus the MIME inferred from the item type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Response {
-    /// A best-effort MIME type from the requested item type. Menus report
-    /// `application/gopher-menu` so a consumer can route them to
-    /// [`crate::menu::parse`].
     pub mime: String,
-    /// The reply body, read to EOF.
     pub body: Vec<u8>,
 }
 
-/// Fetch a `gopher://` URL.
-///
-/// The URL is taken as a string so this signature does not carry a `url`
-/// major version into the public API.
 pub async fn fetch(url: &str) -> Result<Response, ClientError> {
     fetch_with_options(url, &FetchOptions::default()).await
 }
 
-/// Fetch with a whole deadline and caller request/body budgets.
 pub async fn fetch_with_options(
     url: &str,
     options: &FetchOptions,
@@ -148,7 +100,6 @@ pub async fn fetch_with_options(
             ));
         }
         let mut request = selector;
-        // A type-7 item is a search server: the query rides after a TAB.
         if let Some(query) = url.query() {
             request.push('\t');
             request.push_str(query);
@@ -165,9 +116,6 @@ pub async fn fetch_with_options(
     .map_err(|_| ClientError::Timeout)?
 }
 
-/// Open a connection (plaintext for `gopher://`, TLS for `gophers://`), send
-/// `request`, and read the whole reply to EOF (gopher servers close the
-/// stream when done).
 async fn exchange(
     url: &Url,
     host: &str,
@@ -188,8 +136,6 @@ async fn exchange(
         }
         #[cfg(not(feature = "tls"))]
         {
-            // Refusing beats silently sending a gophers:// request in the
-            // clear, which is what ignoring the scheme would do.
             return Err(ClientError::BadUrl(
                 "gophers:// needs the `tls` feature".into(),
             ));
@@ -201,7 +147,6 @@ async fn exchange(
     send_and_read(&mut stream, request, options).await
 }
 
-/// Send a request over an already-connected stream and read the reply to EOF.
 async fn send_and_read<S>(
     stream: &mut S,
     request: &[u8],
@@ -234,8 +179,6 @@ where
     Ok(body)
 }
 
-/// Split a gopher path into its item-type character and selector. An empty path
-/// is the root menu (type `1`, empty selector).
 fn split_path(url: &Url) -> (char, String) {
     let path = url.path();
     let trimmed = path.strip_prefix('/').unwrap_or(path);
@@ -246,11 +189,6 @@ fn split_path(url: &Url) -> (char, String) {
     }
 }
 
-/// A best-effort MIME type for a gopher item type. Menus get an
-/// `application/gopher-menu` type so a consumer can route them to a gophermap
-/// renderer; unknown types fall back to opaque bytes.
-///
-/// This is a client convention, not part of RFC 1436 — gopher carries no MIME.
 pub fn mime_for_item_type(item_type: char) -> &'static str {
     match item_type {
         '0' => "text/plain",
@@ -263,26 +201,16 @@ pub fn mime_for_item_type(item_type: char) -> &'static str {
     }
 }
 
-// ── Gopher+ ────────────────────────────────────────────────────────────────
-
-/// A Gopher+ reply: the header the server declared, and the body with any
-/// period terminator removed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlusReply {
     pub header: PlusHeader,
     pub body: Vec<u8>,
 }
 
-/// Run a Gopher+ transaction against a `gopher://` URL.
-///
-/// A Gopher+ request is the RFC 1436 request with a second TAB and a token:
-/// `selector <TAB> search <TAB> token`. The search field is present but empty
-/// for a non-search item, which is why the spec's own examples show two tabs.
 pub async fn fetch_plus(url: &str, request: PlusRequest) -> Result<PlusReply, ClientError> {
     fetch_plus_with_options(url, request, &FetchOptions::default()).await
 }
 
-/// Bounded Gopher+ transaction; native header/count semantics are preserved.
 pub async fn fetch_plus_with_options(
     url: &str,
     request: PlusRequest,
@@ -335,12 +263,10 @@ pub async fn fetch_plus_with_options(
     .map_err(|_| ClientError::Timeout)?
 }
 
-/// Fetch and parse an item's Gopher+ attribute blocks (`!`).
 pub async fn fetch_attributes(url: &str) -> Result<Vec<AttributeBlock>, ClientError> {
     fetch_attributes_with_options(url, &FetchOptions::default()).await
 }
 
-/// Attribute blocks with caller bounds.
 pub async fn fetch_attributes_with_options(
     url: &str,
     options: &FetchOptions,
@@ -349,12 +275,10 @@ pub async fn fetch_attributes_with_options(
     Ok(parse_attributes(&String::from_utf8_lossy(&reply.body)))
 }
 
-/// Fetch and parse the attribute blocks of every item in a directory (`$`).
 pub async fn fetch_directory_attributes(url: &str) -> Result<Vec<AttributeBlock>, ClientError> {
     fetch_directory_attributes_with_options(url, &FetchOptions::default()).await
 }
 
-/// Directory attribute blocks with caller bounds.
 pub async fn fetch_directory_attributes_with_options(
     url: &str,
     options: &FetchOptions,
@@ -363,8 +287,6 @@ pub async fn fetch_directory_attributes_with_options(
     Ok(parse_attributes(&String::from_utf8_lossy(&reply.body)))
 }
 
-/// Send a Gopher+ request and read the reply according to its header, rather
-/// than always reading to EOF: a counted body stops at its count.
 async fn plus_exchange(
     url: &Url,
     host: &str,
@@ -396,7 +318,6 @@ async fn plus_exchange(
     plus_over(stream, request, options).await
 }
 
-/// The Gopher+ transaction over an already-connected stream.
 async fn plus_over<S>(
     mut stream: S,
     request: &[u8],
@@ -480,8 +401,6 @@ where
     Ok((header, body))
 }
 
-/// Remove a trailing `.` line. The newline before it belongs to the last data
-/// line, so only the terminator line itself goes.
 fn strip_period_terminator(mut body: Vec<u8>) -> Vec<u8> {
     for terminator in [
         b"\r\n.\r\n".as_slice(),

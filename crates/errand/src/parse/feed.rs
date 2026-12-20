@@ -1,33 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Feed parser — RSS 2.0 and Atom 1.0 into a portable [`Feed`].
-//!
-//! The two XML flavours share one event-driven walker: they differ in element
-//! names but share the same logical shape — a feed-level title plus a sequence of
-//! entries, each with ordinary document facts plus raw podcast enclosure and
-//! extension resources. RSS expresses links as element text; Atom uses
-//! `<link href=…>` attributes.
-//!
-//! Summary handling is deliberately lossy: HTML in `<description>` / `<summary>`
-//! is stripped to plain text (see [`strip_html_tags`]), and the count of stripped
-//! entries is reported in [`Feed::html_stripped`] so a consumer can surface a
-//! "degraded" hint. The full body (Atom `<content>`, RSS `<content:encoded>`) is
-//! kept as given in [`FeedEntry::content`], usually an HTML fragment; an entry
-//! with no summary falls back to its stripped content. Atom `type="xhtml"`
-//! content arrives as child elements and is not captured. JSON Feed is *not* handled here (it needs a JSON dependency a
-//! transport crate should not carry); a consumer parses it and builds a [`Feed`]
-//! itself — the public fields make that straightforward.
-
 use quick_xml::Reader;
 use quick_xml::escape::unescape;
 use quick_xml::XmlVersion;
 use quick_xml::events::Event;
 
-/// A parsed feed: channel-level metadata plus entries, flavour-neutral.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Feed {
     pub title: Option<String>,
@@ -36,10 +11,7 @@ pub struct Feed {
     pub lang: Option<String>,
     pub artwork: Option<String>,
     pub entries: Vec<FeedEntry>,
-    /// How many entry summaries had HTML stripped (for a degraded-rendering hint).
     pub html_stripped: usize,
-    /// Namespaced elements that were not understood and therefore could not be
-    /// projected losslessly.
     pub diagnostics: Vec<String>,
 }
 
@@ -64,23 +36,15 @@ pub struct PodcastTranscript {
     pub rel: Option<String>,
 }
 
-/// One feed entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FeedEntry {
     pub guid: Option<String>,
     pub title: Option<String>,
     pub link: Option<String>,
-    /// The first date the entry carries, published or updated: one date to
-    /// show. [`Self::published`] and [`Self::updated`] keep them apart.
     pub date: Option<String>,
-    /// First published (RSS `pubDate`, Atom `published`).
     pub published: Option<String>,
-    /// Last changed (Atom `updated`).
     pub updated: Option<String>,
-    /// The abstract (RSS `description`, Atom `summary`), HTML stripped.
     pub summary: Option<String>,
-    /// The full body as given (Atom `content`, RSS `content:encoded`),
-    /// usually an HTML fragment.
     pub content: Option<String>,
     pub enclosures: Vec<FeedEnclosure>,
     pub duration: Option<String>,
@@ -89,7 +53,6 @@ pub struct FeedEntry {
     pub transcripts: Vec<PodcastTranscript>,
 }
 
-/// A feed parse error (malformed or truncated XML).
 #[derive(Clone, Debug)]
 pub struct FeedError(pub String);
 
@@ -101,12 +64,8 @@ impl std::fmt::Display for FeedError {
 
 impl std::error::Error for FeedError {}
 
-/// Parse an RSS 2.0 or Atom 1.0 document into a [`Feed`].
 pub fn parse(body: &str) -> Result<Feed, FeedError> {
     let mut reader = Reader::from_str(body);
-    // Don't enable trim_text: quick-xml splits text events around entity
-    // references (`&lt;`, etc.), and trimming each chunk eats the spaces between
-    // them. Element-level trimming happens at commit.
     let mut buf = Vec::new();
     let mut state = State::default();
 
@@ -129,8 +88,6 @@ pub fn parse(body: &str) -> Result<Feed, FeedError> {
                 state.append_text(&unescaped);
             }
             Ok(Event::GeneralRef(r)) => {
-                // quick-xml emits entity references as their own event,
-                // split out of surrounding Text. Resolve and append.
                 let name: &str = r.as_ref();
                 let unescaped = unescape(&format!("&{name};")).map_err(err)?.into_owned();
                 state.append_text(&unescaped);
@@ -162,9 +119,6 @@ pub fn parse(body: &str) -> Result<Feed, FeedError> {
     Ok(state.feed)
 }
 
-/// Naively strip HTML tags from a fragment, preserving text content and
-/// collapsing the whitespace that stripping introduces. Shared with consumers
-/// (e.g. a JSON Feed path) so summary handling matches across flavours.
 pub fn strip_html_tags(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut in_tag = false;
@@ -213,7 +167,6 @@ impl State {
         self.path.push(name);
     }
 
-    /// Apply an ordinary link to the entry or the feed, first-wins.
     fn set_link(&mut self, href: String) {
         if self.in_entry() {
             if let Some(entry) = &mut self.current_entry {
@@ -330,8 +283,6 @@ impl State {
                         }
                     }
                     "link" => {
-                        // Atom emits an empty <link/> with href; only RSS-style
-                        // text content reaches here.
                         if entry.link.is_none() {
                             entry.link = Some(trimmed.to_string());
                         }
@@ -409,7 +360,6 @@ impl State {
         let popped = self.path.pop();
         if popped.as_deref() == Some("item") || popped.as_deref() == Some("entry") {
             if let Some(mut entry) = self.current_entry.take() {
-                // An entry with only a body still gets a summary to show.
                 if entry.summary.is_none() {
                     if let Some(content) = &entry.content {
                         if content.contains('<') {

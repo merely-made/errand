@@ -12,9 +12,6 @@ categories = ["network-programming"]
 readme = "README.md"
 
 [features]
-# The grammar is dep-free and always compiled. The spec's three transports
-# ride features by cost: plain TCP (its Mercury port), TLS (its Gemini port).
-# The Noise transport (its Apollo port) is not implemented.
 default = ["client"]
 client = ["dep:tokio", "dep:url"]
 tls = ["client", "dep:rustls", "dep:tokio-rustls"]

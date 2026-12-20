@@ -12,7 +12,6 @@ categories = ["network-programming"]
 
 [features]
 default = []
-# The `spartan` command-line tool (fetch / submit / serve).
 cli = ["tokio/rt", "tokio/macros", "tokio/signal"]
 
 [[bin]]
@@ -23,9 +22,6 @@ required-features = ["cli"]
 [dependencies]
 url = "2.5"
 percent-encoding = "2.3"
-# IDN hosts must reach the request line as punycode (spec 5); the url crate
-# only applies IDNA to its special schemes, so spartan:// converts explicitly.
-# Already in url's own dependency tree, so effectively free.
 idna = "1"
 tokio = { version = "1", default-features = false, features = ["macros", "net", "io-util", "rt", "time", "fs"] }
 log = "0.4"

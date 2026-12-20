@@ -1,5 +1,3 @@
-//! The `guppy` command-line tool (the `cli` feature): fetch and serve.
-
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;

@@ -2,15 +2,12 @@ use super::*;
 use crate::request::Range;
 use tokio::io::duplex;
 
-/// Serve one canned response over an in-memory pipe and return what the
-/// client sent.
 async fn round_trip(request: &Request, canned: &[u8]) -> (Vec<u8>, Result<Response, ClientError>) {
     let (mut client_side, mut server_side) = duplex(64 * 1024);
     let canned = canned.to_vec();
     let server = tokio::spawn(async move {
         let mut seen = Vec::new();
         let mut byte = [0u8; 1];
-        // Read exactly the request line, then answer.
         loop {
             let read = server_side.read(&mut byte).await.unwrap();
             if read == 0 {
@@ -95,7 +92,6 @@ async fn partial_response_refuses_policy_overflow_but_preserves_range_framing() 
         Err(ClientError::BodyTooLarge { limit: 3, .. })
     ));
 
-    // A following status line is not part of the requested three bytes.
     let mut framed = &b"21 100 text/plain\r\nabc70 ready\r\n"[..];
     let response = read_response(&mut framed, limits, Some(Range::new(0, 3)))
         .await
@@ -106,8 +102,6 @@ async fn partial_response_refuses_policy_overflow_but_preserves_range_framing() 
 
 #[tokio::test]
 async fn a_non_success_class_reads_no_body() {
-    // The property that keeps the S subprotocol working: a 7x must not
-    // consume the stream looking for a body that is not there.
     let (_, response) = round_trip(
         &Request::receive("scorpion://example.com/missing"),
         b"51 no such file\r\n",
@@ -142,7 +136,6 @@ async fn an_oversized_declaration_is_refused_before_buffering() {
             .write_all(b"20 999999999 text/plain\r\n")
             .await
             .unwrap();
-        // Deliberately never send the body.
         std::future::pending::<()>().await;
     });
 
@@ -165,10 +158,6 @@ async fn an_oversized_declaration_is_refused_before_buffering() {
 
 #[tokio::test]
 async fn a_partial_response_is_bounded_by_the_range_not_the_declared_size() {
-    // The trap, from the reading side. A 21 declares the whole file's
-    // size (10) while sending only the requested range (6). A client that
-    // read the declared size would block forever waiting for four bytes
-    // the server was never going to send.
     let (_, response) = round_trip(
         &Request::receive_range("scorpion://example.com/file", Range::new(3, 9)),
         b"21 10 text/plain\r\n345678",
@@ -185,8 +174,6 @@ async fn a_partial_response_is_bounded_by_the_range_not_the_declared_size() {
 
 #[tokio::test]
 async fn a_range_running_past_the_end_of_a_file_is_not_an_error() {
-    // A server answers what exists. Fewer bytes than asked for is normal
-    // here, unlike a short 20, so it must not read as truncation.
     let (_, response) = round_trip(
         &Request::receive_range("scorpion://example.com/file", Range::new(8, 100)),
         b"21 10 text/plain\r\n89",

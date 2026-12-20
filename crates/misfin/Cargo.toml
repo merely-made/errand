@@ -12,19 +12,11 @@ categories = ["email", "network-programming"]
 
 [features]
 default = []
-# Expose test-only helpers to downstream integration tests.
 test-support = []
-# The sending client: one async TLS transaction per message. Needs a TLS
-# provider feature too: `aws-lc` or `ring`.
 client = ["dep:rustls", "dep:tokio", "dep:tokio-rustls"]
-# TLS crypto providers (pick one; `aws-lc` wins when both are enabled).
-# `ring` builds without a C toolchain.
 aws-lc = ["rustls?/aws-lc-rs", "tokio-rustls?/aws_lc_rs"]
 ring = ["rustls?/ring", "tokio-rustls?/ring"]
-# The receive server: async TLS listener, redb-backed mailbox, and sender
-# identity extraction from client certificates.
 server = ["client", "dep:redb", "dep:x509-parser"]
-# The `misfin` command-line tool (id / send / serve / inbox).
 cli = ["server", "aws-lc", "tokio/signal"]
 
 [[bin]]
@@ -40,7 +32,6 @@ rcgen = "0.14"
 sha2 = "0.11"
 url = "2.5"
 log = "0.4"
-# Identity private keys are held as secrets: zeroed on drop, redacted in Debug.
 secrecy = { version = "0.10.3", features = ["serde"] }
 zeroize = "1.9"
 rustls ={ version = "0.23", default-features = false, features = ["logging", "std", "tls12"], optional = true }

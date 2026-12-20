@@ -1,26 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Projecting one [`Listing`] into each protocol's native format.
-//!
-//! These are pure functions on purpose: they are the part of serving most
-//! worth testing, and they are where the "project faithfully, add nothing"
-//! rule is either kept or quietly broken.
-//!
-//! Nothing here invents syntax. A gophermap is RFC 1436's tab-separated item
-//! lines; gemtext is its own line grammar. A reader must not be able to tell
-//! from the bytes that these came from the same source, let alone from us.
-
 use super::{EntryKind, Listing};
 
-/// Render a listing as gemtext.
-///
-/// A title becomes a level-one heading, preamble lines become paragraphs, and
-/// every entry becomes a link line. Gemtext has no item types, so the kind is
-/// carried by the target and the reader's client, not by a marker we invent.
 pub fn to_gemtext(listing: &Listing) -> String {
     let mut out = String::new();
     if let Some(title) = &listing.title {
@@ -47,17 +26,9 @@ pub fn to_gemtext(listing: &Listing) -> String {
     out
 }
 
-/// Render a listing as an RFC 1436 gophermap.
-///
-/// `host` and `port` are stamped into every local item, because gopher item
-/// lines carry their own host and port rather than being relative. Entries
-/// whose target is already absolute become `h` URL items, which is how gopher
-/// points outside itself.
 pub fn to_gophermap(listing: &Listing, host: &str, port: u16) -> String {
     let mut out = String::new();
 
-    // Gopher has no heading construct: a title is info text like any other.
-    // Rendering it as anything else would be inventing syntax.
     if let Some(title) = &listing.title {
         push_info(&mut out, title, host, port);
         push_info(&mut out, "", host, port);
@@ -68,7 +39,6 @@ pub fn to_gophermap(listing: &Listing, host: &str, port: u16) -> String {
 
     for entry in &listing.entries {
         if entry.is_absolute() {
-            // RFC 4266's URL item: type `h`, selector `URL:<target>`.
             out.push_str(&format!(
                 "h{}\tURL:{}\t{}\t{}\r\n",
                 entry.display, entry.target, host, port
@@ -84,13 +54,10 @@ pub fn to_gophermap(listing: &Listing, host: &str, port: u16) -> String {
             ));
         }
     }
-    // The RFC 1436 terminator.
     out.push_str(".\r\n");
     out
 }
 
-/// Render a listing as plain text, for finger and anything else with no
-/// document format at all.
 pub fn to_plain_text(listing: &Listing) -> String {
     let mut out = String::new();
     if let Some(title) = &listing.title {
@@ -114,7 +81,6 @@ pub fn to_plain_text(listing: &Listing) -> String {
     out
 }
 
-/// The gopher item-type character for an entry kind.
 fn item_type(kind: EntryKind) -> char {
     match kind {
         EntryKind::Directory => '1',
@@ -126,8 +92,6 @@ fn item_type(kind: EntryKind) -> char {
     }
 }
 
-/// An `i` info line. Gopher requires the host and port fields even on lines
-/// that point at nothing, so they are filled rather than left empty.
 fn push_info(out: &mut String, text: &str, host: &str, port: u16) {
     out.push_str(&format!("i{text}\t\t{host}\t{port}\r\n"));
 }
@@ -161,9 +125,6 @@ mod tests {
 
     #[test]
     fn gemtext_invents_no_type_markers() {
-        // A search entry and a text entry look the same in gemtext, because
-        // gemtext has no item types. Adding one would be extending a format
-        // we do not own.
         let out = to_gemtext(&listing());
         assert!(out.contains("=> /search Search\n"));
         assert!(!out.contains('\t'), "gemtext carries no tabs");
@@ -199,7 +160,6 @@ mod tests {
 
     #[test]
     fn the_gophermap_round_trips_through_the_gopher_parser() {
-        // The receipt that we project into a format its own parser accepts.
         let out = to_gophermap(&listing(), "example.test", 70);
         let items = gopher_protocol::parse_menu(&out);
 

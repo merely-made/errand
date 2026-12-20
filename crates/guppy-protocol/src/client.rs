@@ -1,5 +1,3 @@
-//! The guppy client: request datagram out, ack-and-reassemble the response.
-
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -9,23 +7,13 @@ use url::Url;
 use super::packet::{Packet, encode_ack, parse_packet};
 use super::{GUPPY_PORT, GuppyResponse, MAX_REQUEST_BYTES};
 
-/// Options for a [`fetch`].
 #[derive(Debug, Clone)]
 pub struct FetchOptions {
-    /// Overall deadline for the whole transaction. Default 30s.
     pub timeout: Duration,
-    /// Retransmit the request / re-acknowledge if nothing arrives for this
-    /// long. Default 1s.
     pub retransmit_after: Duration,
-    /// Refuse reassembled bodies larger than this (also bounds the buffer
-    /// held for out-of-order chunks). Default 16 MiB.
     pub max_body: usize,
-    /// Full request datagram, bounded additionally by the native 2048 ceiling.
     pub max_request_bytes: usize,
-    /// First/special packet header through CRLF. Default 4096 bytes.
     pub max_header_line_bytes: usize,
-    /// Send to this address instead of resolving the URL's host. For tests
-    /// and odd deployments.
     pub connect_addr: Option<std::net::SocketAddr>,
 }
 
@@ -42,7 +30,6 @@ impl Default for FetchOptions {
     }
 }
 
-/// Why a fetch failed before a [`GuppyResponse`] was obtained.
 #[derive(Debug)]
 pub enum ClientError {
     BadUrl(String),
@@ -51,9 +38,6 @@ pub enum ClientError {
         max: usize,
     },
     Io(String),
-    /// The overall deadline elapsed. Per the spec, only the EOF packet
-    /// distinguishes a complete response from a truncated one, so a timeout
-    /// means the response cannot be trusted.
     Timeout,
     Protocol(String),
     BodyTooLarge {
@@ -81,9 +65,6 @@ impl std::fmt::Display for ClientError {
 
 impl std::error::Error for ClientError {}
 
-/// Fetch a `guppy://` URL. User input goes in the URL's query component,
-/// percent-encoded (the input-prompt flow: a [`GuppyResponse::Prompt`] answer
-/// means "repeat the request with input attached").
 pub async fn fetch(url: &str, options: &FetchOptions) -> Result<GuppyResponse, ClientError> {
     tokio::time::timeout(options.timeout, async {
         let parsed = Url::parse(url).map_err(|error| ClientError::BadUrl(error.to_string()))?;
@@ -113,8 +94,6 @@ pub async fn fetch(url: &str, options: &FetchOptions) -> Result<GuppyResponse, C
             });
         }
 
-        // The spec's session rule: one source port for the whole transaction —
-        // one bound socket per fetch.
         let socket = UdpSocket::bind("0.0.0.0:0")
             .await
             .map_err(|error| ClientError::Io(format!("bind: {error}")))?;
@@ -130,18 +109,12 @@ pub async fn fetch(url: &str, options: &FetchOptions) -> Result<GuppyResponse, C
     .map_err(|_| ClientError::Timeout)?
 }
 
-/// Reassembly state for one success response.
 struct Reassembly {
     first_seq: u32,
     mime: String,
-    /// Data chunks keyed by seq (the first packet's chunk included).
     chunks: BTreeMap<u32, Vec<u8>>,
-    /// Highest seq such that every seq in `first_seq..=contiguous_end` is
-    /// present.
     contiguous_end: u32,
-    /// Total buffered bytes (bounds memory against hostile senders).
     buffered: usize,
-    /// The empty continuation's seq, once seen.
     eof_seq: Option<u32>,
 }
 
@@ -217,9 +190,6 @@ async fn transact(
             Ok(Ok(count)) => count,
             Ok(Err(error)) => return Err(ClientError::Io(format!("recv: {error}"))),
             Err(_) => {
-                // Nothing arrived for a while. Per the spec: re-transmit the
-                // request if the response hasn't started, else re-acknowledge
-                // the stall point (lost acks are the usual cause).
                 match &state {
                     None => {
                         send(request.as_bytes().to_vec()).await?;
@@ -235,8 +205,6 @@ async fn transact(
             }
         };
 
-        // A first/special packet has a space after its sequence/status; a
-        // continuation has CRLF immediately. Check the wire header before parsing.
         if let Some(split) = buffer[..count].windows(2).position(|w| w == b"\r\n") {
             if split + 2 > options.max_header_line_bytes {
                 return Err(ClientError::Protocol(
@@ -257,8 +225,6 @@ async fn transact(
         };
 
         match packet {
-            // Special packets are only meaningful as the whole response;
-            // after a success has started they are stray and ignored.
             Packet::Prompt { text } if state.is_none() => {
                 return Ok(GuppyResponse::Prompt { text });
             }
@@ -270,8 +236,6 @@ async fn transact(
             }
             Packet::Prompt { .. } | Packet::Redirect { .. } | Packet::Error { .. } => {}
             Packet::First { seq, mime, data } => {
-                // Always ack, duplicates included (a duplicate means our ack
-                // was lost).
                 if state.is_none() {
                     if seq == u32::MAX {
                         return Err(ClientError::Protocol("sequence has no room for EOF".into()));
@@ -290,9 +254,6 @@ async fn transact(
                 send(encode_ack(seq)).await?;
             }
             Packet::Continuation { seq, data } => {
-                // A continuation before the first packet cannot be anchored;
-                // cache-less clients are allowed to ignore it (the server
-                // retransmits).
                 let Some(reassembly) = &mut state else {
                     continue;
                 };

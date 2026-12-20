@@ -1,24 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The Nex protocol (`nex://`, port 1900, <https://nex.nightfall.city>), via
-//! the [`nex-protocol`](https://crates.io/crates/nex-protocol) crate.
-//!
-//! Nex is the minimal smolweb protocol: plaintext TCP, no TLS, no status
-//! line. The request is the URL path followed by CRLF; the response is raw
-//! bytes until the server closes. There is no header, so every reply is a
-//! [`Status::Success`] with no MIME type. The caller (or the nematic
-//! `NexEngine`) distinguishes a directory listing from a content response by
-//! inspecting the body.
-
 use url::Url;
 
 use crate::{Error, Response, Status};
 
-/// Fetch a `nex://` URL.
 pub(crate) async fn fetch(url: &Url, options: &crate::FetchOptions) -> Result<Response, Error> {
     let body = nex_protocol::fetch(url.as_str(), &native_options(options))
         .await

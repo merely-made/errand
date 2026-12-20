@@ -1,13 +1,11 @@
 use super::*;
 use tokio::io::AsyncReadExt;
 
-/// Drive a session against a scripted server over an in-memory duplex.
 async fn scripted(script: &'static [&'static str]) -> Session<tokio::io::DuplexStream> {
     let (client, mut server) = tokio::io::duplex(8192);
     tokio::spawn(async move {
         for chunk in script {
             server.write_all(chunk.as_bytes()).await.unwrap();
-            // Let the client consume and issue its next command.
             let mut buf = [0u8; 512];
             let _ =
                 tokio::time::timeout(std::time::Duration::from_millis(50), server.read(&mut buf))
@@ -124,8 +122,6 @@ async fn a_database_list_is_read_and_the_trailing_ok_consumed() {
             )
             .await
             .unwrap();
-        // A following command must see a clean stream, which only holds if
-        // the 250 was consumed.
         let n = server.read(&mut buf).await.unwrap();
         assert!(String::from_utf8_lossy(&buf[..n]).starts_with("QUIT"));
         server.write_all(b"221 bye\r\n").await.unwrap();

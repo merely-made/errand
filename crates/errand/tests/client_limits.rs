@@ -1,11 +1,8 @@
-//! Loopback-only qualification of caller bounds across the routed protocols.
 use errand::{Error, FetchOptions, Url};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UdpSocket};
 
-/// These tests measure limits and deadlines, not trust: the TLS schemes run
-/// against accept-any, installed by name (no store is installed by default).
 fn accept_any_trust() {
     errand::set_trust_store(std::sync::Arc::new(errand::PermissiveTofu));
 }
@@ -279,8 +276,6 @@ async fn legacy_explicit_write_wrappers_allow_caller_owned_payloads_over_read_re
         b"receipt"
     );
     server.await.unwrap();
-    // A refusing loopback port distinguishes passing the legacy Titan preflight
-    // from a request-size rejection without requiring any public/TLS endpoint.
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     drop(listener);

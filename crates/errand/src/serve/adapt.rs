@@ -1,38 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Binding a [`Source`] to each protocol's handler.
-//!
-//! This is the denormalization: one source, answered in each protocol's own
-//! terms. Most of the interest is in how differently they express the same
-//! outcomes, which is exactly what a faithful projection has to respect.
-//!
-//! | | not found | redirect | wants input |
-//! |---|---|---|---|
-//! | gemini | status `51` | status `30` | status `10` |
-//! | gopher | a `3` error item in a menu | a link in a menu | an info line |
-//! | finger | a line of text | a line of text | a line of text |
-//!
-//! Gemini has a status for every case. Gopher has no status channel at all, so
-//! everything becomes an item in a menu. Finger has neither, so everything is
-//! prose. None of these is a workaround; each is what the protocol actually
-//! offers, and inventing more would be extending formats we do not own.
-//!
-//! **Percent-decoding is not applied.** A request path is used as sent, so a
-//! filename containing an encoded space will not resolve yet. Decoding has to
-//! happen before the traversal guard walks the path, never after, so it is
-//! left for a change that can be tested as one piece.
-
 use std::sync::Arc;
 
 use super::project::{to_gemtext, to_gophermap, to_plain_text};
 use super::{Item, Listing, Source, SourceRequest};
 use crate::Scheme;
 
-/// Answer gemini requests from `source`.
 pub fn gemini<S: Source>(source: Arc<S>) -> impl gemini_protocol::server::Handler {
     move |request: gemini_protocol::server::Request| {
         let source = source.clone();
@@ -58,10 +29,6 @@ pub fn gemini<S: Source>(source: Arc<S>) -> impl gemini_protocol::server::Handle
     }
 }
 
-/// Answer gopher requests from `source`.
-///
-/// `host` and `port` are stamped into every menu item, because gopher item
-/// lines carry their own rather than being relative to the request.
 pub fn gopher<S: Source>(
     source: Arc<S>,
     host: impl Into<String>,
@@ -83,8 +50,6 @@ pub fn gopher<S: Source>(
             match found {
                 Some(Item::Document { body, .. }) => body,
                 Some(Item::Listing(listing)) => to_gophermap(&listing, &host, port).into_bytes(),
-                // Gopher has no status channel, so every other outcome is a
-                // menu carrying an item that says what happened.
                 Some(Item::NeedsInput { prompt }) => {
                     to_gophermap(&note(&prompt), &host, port).into_bytes()
                 }
@@ -103,11 +68,6 @@ pub fn gopher<S: Source>(
     }
 }
 
-/// Answer finger requests from `source`.
-///
-/// A finger query names a user, not a path, so the user becomes `/<user>` and
-/// an empty query becomes `/`. Finger carries no MIME type and no status, so
-/// everything arrives as text.
 pub fn finger<S: Source>(source: Arc<S>) -> impl finger_protocol::server::Handler {
     move |request: finger_protocol::server::Request| {
         let source = source.clone();
@@ -137,9 +97,6 @@ pub fn finger<S: Source>(source: Arc<S>) -> impl finger_protocol::server::Handle
     }
 }
 
-/// A gopher selector as a source path. Gopher selectors are conventionally
-/// written without a leading slash, so one is added to match every other
-/// protocol's shape.
 fn normalize_selector(selector: &str) -> String {
     if selector.is_empty() {
         "/".to_string()
@@ -150,7 +107,6 @@ fn normalize_selector(selector: &str) -> String {
     }
 }
 
-/// A listing that is only a message.
 fn note(text: &str) -> Listing {
     Listing {
         title: None,
@@ -159,7 +115,6 @@ fn note(text: &str) -> Listing {
     }
 }
 
-/// Gopher's way of saying no: a menu containing a type-`3` error item.
 fn error_menu(reason: &str, host: &str, port: u16) -> Vec<u8> {
     format!("3{reason}\t\t{host}\t{port}\r\n.\r\n").into_bytes()
 }
@@ -180,8 +135,6 @@ mod tests {
         let bytes = error_menu("not found", "example.test", 70);
         let text = String::from_utf8(bytes).unwrap();
 
-        // It must still parse as a menu: a client that cannot read the refusal
-        // has been handed garbage, not an error.
         let items = gopher_protocol::parse_menu(&text);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].kind, gopher_protocol::GopherKind::Error);

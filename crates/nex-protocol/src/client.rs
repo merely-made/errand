@@ -1,5 +1,3 @@
-//! The nex client: send a path, read until close.
-
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -8,17 +6,11 @@ use url::Url;
 
 use super::NEX_PORT;
 
-/// Options for a [`fetch`].
 #[derive(Debug, Clone)]
 pub struct FetchOptions {
-    /// Whole-exchange deadline, including connection setup. Default 30s.
     pub timeout: Duration,
-    /// Refuse responses larger than this. Default 16 MiB.
     pub max_body: usize,
-    /// Complete request line, including CRLF. Default 4096 bytes.
     pub max_request_bytes: usize,
-    /// Connect here instead of resolving the URL's host. For tests and odd
-    /// deployments.
     pub connect_addr: Option<std::net::SocketAddr>,
 }
 
@@ -33,8 +25,6 @@ impl Default for FetchOptions {
     }
 }
 
-/// Why a fetch failed. Nex has no protocol-level errors: a successful
-/// exchange is whatever bytes the server sent.
 #[derive(Debug)]
 pub enum ClientError {
     BadUrl(String),
@@ -60,7 +50,6 @@ impl std::fmt::Display for ClientError {
 
 impl std::error::Error for ClientError {}
 
-/// Fetch a `nex://` URL and return the raw response bytes.
 pub async fn fetch(url: &str, options: &FetchOptions) -> Result<Vec<u8>, ClientError> {
     let url = Url::parse(url).map_err(|error| ClientError::BadUrl(error.to_string()))?;
     if url.scheme() != "nex" {
@@ -76,8 +65,6 @@ pub async fn fetch(url: &str, options: &FetchOptions) -> Result<Vec<u8>, ClientE
     fetch_path(host, port, url.path(), options).await
 }
 
-/// Fetch by explicit host/port/path. The path may be empty (the spec allows
-/// an empty selector for the root).
 pub async fn fetch_path(
     host: &str,
     port: u16,

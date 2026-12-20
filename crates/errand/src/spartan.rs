@@ -1,24 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The spartan protocol (`spartan://`, port 300), via the
-//! [`spartan-protocol`](https://crates.io/crates/spartan-protocol) crate.
-//!
-//! Spartan is gemini's plaintext cousin: `<host> <path> <length>\r\n`
-//! answered by a single-digit `<code> <meta>\r\n` header (2 success,
-//! 3 redirect, 4 client error, 5 server error) and a body. The crate owns
-//! the transaction, including the spec's URL mapping (IDN → punycode, a URL
-//! query %-decodes into the upload data block); this module maps its
-//! response onto errand's [`Response`].
-
 use url::Url;
 
 use crate::{Error, Response, Status};
 
-/// Fetch a `spartan://` URL.
 pub(crate) async fn fetch(url: &Url, options: &crate::FetchOptions) -> Result<Response, Error> {
     let response = spartan_protocol::fetch(url.as_str(), &native_options(options))
         .await
@@ -26,7 +9,6 @@ pub(crate) async fn fetch(url: &Url, options: &crate::FetchOptions) -> Result<Re
     Ok(map_response(url, response))
 }
 
-/// Submit `body` as the data block requested by a Spartan `=:` prompt.
 pub async fn submit(url: &Url, body: &[u8]) -> Result<Response, Error> {
     let defaults = crate::FetchOptions::default();
     let max_request_bytes = body
@@ -44,7 +26,6 @@ pub async fn submit(url: &Url, body: &[u8]) -> Result<Response, Error> {
     .await
 }
 
-/// Explicit submission with caller-owned request and response bounds.
 pub async fn submit_with_options(
     url: &Url,
     body: &[u8],

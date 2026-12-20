@@ -4,7 +4,6 @@ use tokio::net::TcpStream;
 
 use super::{DEFAULT_PORT, Header, parse_header, request_line};
 
-/// Per-exchange wire budgets. Line budgets include CRLF; zero body permits only empty responses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     pub max_request_bytes: usize,
@@ -22,7 +21,6 @@ impl Default for Limits {
     }
 }
 
-/// Size limits and one deadline for the complete operation after request preflight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
     pub limits: Limits,
@@ -76,13 +74,10 @@ pub(super) fn check_request(iri: &str, limits: &Limits) -> Result<(), ClientErro
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientError {
     BadUrl(String),
-    /// The complete operation exceeded its configured deadline.
     TimedOut,
-    /// A caller-supplied wire budget was exceeded.
     Limit(String),
     Connect(String),
     Io(String),
-    /// The reply's first line was not one of the three the protocol has.
     Protocol(String),
 }
 
@@ -101,19 +96,16 @@ impl std::fmt::Display for ClientError {
 
 impl std::error::Error for ClientError {}
 
-/// One response: the header, and the body for a `20`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Response {
     pub header: Header,
     pub body: Vec<u8>,
 }
 
-/// Fetch a `text://` IRI over plain TCP (the Mercury port).
 pub async fn fetch(iri: &str) -> Result<Response, ClientError> {
     fetch_with_limits(iri, &Limits::default()).await
 }
 
-/// Fetch over TCP with caller-owned size budgets.
 pub async fn fetch_with_limits(iri: &str, limits: &Limits) -> Result<Response, ClientError> {
     fetch_with_options(
         iri,
@@ -125,7 +117,6 @@ pub async fn fetch_with_limits(iri: &str, limits: &Limits) -> Result<Response, C
     .await
 }
 
-/// Fetch with one budget across DNS, connect, request and response.
 pub async fn fetch_with_options(iri: &str, options: &Options) -> Result<Response, ClientError> {
     let limits = &options.limits;
     check_request(iri, limits)?;
@@ -154,8 +145,6 @@ pub async fn fetch_with_options(iri: &str, options: &Options) -> Result<Response
     result
 }
 
-/// Run the exchange over any connected stream, so an encrypted carrier
-/// needs no TLS of its own.
 pub async fn exchange<S>(iri: &str, stream: &mut S) -> Result<Response, ClientError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -163,7 +152,6 @@ where
     exchange_with_limits(iri, stream, &Limits::default()).await
 }
 
-/// Run a supplied-carrier exchange with explicit wire budgets.
 pub async fn exchange_with_limits<S>(
     iri: &str,
     stream: &mut S,
@@ -183,7 +171,6 @@ where
     .await
 }
 
-/// Exchange with one deadline. Discard the borrowed carrier after timeout or cancellation.
 pub async fn exchange_with_options<S>(
     iri: &str,
     stream: &mut S,

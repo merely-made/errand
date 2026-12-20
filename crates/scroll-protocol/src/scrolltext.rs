@@ -1,65 +1,30 @@
-//! The scrolltext document format (`text/scroll`).
-//!
-//! Dependency-free and always compiled.
-//!
-//! Scrolltext is line-based like gemtext, and deliberately richer: five
-//! heading levels forming sections, nested quotes and lists, ordered-list
-//! markers, thematic breaks, tagged code blocks, input links, link relations,
-//! inline markup, and a linetype escape. Reading it as gemtext therefore
-//! loses real structure, which is exactly what this parser exists to stop.
-//!
-//! The parse is line-level ([`ScrollLine`]) with code-block grouping, plus a
-//! separate inline pass ([`spans`]) for the toggle markup inside paragraphs,
-//! list items, and quotes. The two are separate because the spec streams:
-//! linetypes are decided per line, and inline toggles never cross a line.
-
-/// One line (or grouped code block) of a scrolltext document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ScrollLine {
-    /// `#` through `#####`. Level 1 is the document title; level 5 is a
-    /// textual title, excluded from outlines.
     Heading { level: u8, text: String },
-    /// An ordinary paragraph line. Not reflowed; may be word-wrapped.
     Text(String),
-    /// A blank line. Kept because blank lines are structural: they separate
-    /// adjacent lists and quotes.
     Blank,
-    /// `>` lines. `depth` counts the nested markers, starting at 1.
     Quote { depth: u8, text: String },
-    /// A list item. `depth` counts the asterisks (1 to 4). `ordinal` is the
-    /// marker of an ordered item (`"1."`, `"a."`), kept verbatim because the
-    /// spec says clients render what was written and never renumber.
     ListItem {
         depth: u8,
         ordinal: Option<String>,
         text: String,
     },
-    /// `=>` link. The URL may be a `#hash` reference to a heading number in
-    /// this document.
     Link {
         url: String,
         label: String,
         relation: Option<Relation>,
     },
-    /// `=:` input link: the label is a prompt, and the reader's input rides
-    /// the query string (or a titan/spartan upload, by scheme).
     InputLink { url: String, prompt: String },
-    /// `---` on its own line.
     ThematicBreak,
-    /// A fenced block, grouped: its `tag` (with the `text/` prefix already
-    /// omitted, per spec) and its lines, verbatim.
     CodeBlock {
         tag: Option<String>,
         lines: Vec<String>,
     },
 }
 
-/// A link's declared relationship, from the trailing `[...]` on its label.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Relation {
     pub polarity: Polarity,
-    /// The tag, e.g. `Citation`, `Cross-reference`, `Alternate`. `None` for a
-    /// bare `[+]` or `[-]`.
     pub tag: Option<String>,
 }
 
@@ -70,13 +35,11 @@ pub enum Polarity {
     Negative,
 }
 
-/// Parse a scrolltext document into lines, grouping code blocks.
 pub fn parse(text: &str) -> Vec<ScrollLine> {
     let mut lines = Vec::new();
     let mut code: Option<(Option<String>, Vec<String>)> = None;
 
     for raw in text.lines() {
-        // Inside a code block everything is verbatim until the closing fence.
         if let Some((tag, collected)) = &mut code {
             if raw.starts_with("```") {
                 lines.push(ScrollLine::CodeBlock {
@@ -99,8 +62,6 @@ pub fn parse(text: &str) -> Vec<ScrollLine> {
         lines.push(parse_line(raw));
     }
 
-    // An unclosed fence still yields its block: the stream ended, and content
-    // beats silence.
     if let Some((tag, collected)) = code {
         lines.push(ScrollLine::CodeBlock {
             tag,
@@ -115,9 +76,6 @@ fn parse_line(raw: &str) -> ScrollLine {
         return ScrollLine::Blank;
     }
 
-    // Linetype escaping: a backslash before a recognized prefix makes the
-    // line a paragraph, with the backslash removed. In all other positions a
-    // backslash is just a character.
     if let Some(rest) = raw.strip_prefix('\\') {
         if is_escapable(rest) {
             return ScrollLine::Text(rest.to_string());
@@ -137,7 +95,6 @@ fn parse_line(raw: &str) -> ScrollLine {
                 text: raw[level..].trim_start().to_string(),
             };
         }
-        // Six or more is not a heading the spec defines; it is a paragraph.
         return ScrollLine::Text(raw.to_string());
     }
 
@@ -164,9 +121,6 @@ fn parse_line(raw: &str) -> ScrollLine {
         return ScrollLine::InputLink { url, prompt };
     }
 
-    // Lists: one to four asterisks followed by one required whitespace
-    // character. The required whitespace is what distinguishes a list item
-    // from a line beginning with bold inline markup.
     let stars = raw.chars().take_while(|c| *c == '*').count();
     if (1..=4).contains(&stars) {
         let after = &raw[stars..];
@@ -183,7 +137,6 @@ fn parse_line(raw: &str) -> ScrollLine {
     ScrollLine::Text(raw.to_string())
 }
 
-/// Whether a line body is one of the spec's escapable prefixes.
 fn is_escapable(rest: &str) -> bool {
     let stars = rest.chars().take_while(|c| *c == '*').count();
     if (1..=4).contains(&stars) {
@@ -200,8 +153,6 @@ fn is_escapable(rest: &str) -> bool {
         || rest == "---"
 }
 
-/// Split a link body into URL and label. Whitespace after the marker is
-/// optional; the URL runs to the next whitespace.
 fn split_link(rest: &str) -> (String, String) {
     let rest = rest.trim_start();
     match rest.split_once(|c: char| c.is_whitespace()) {
@@ -210,7 +161,6 @@ fn split_link(rest: &str) -> (String, String) {
     }
 }
 
-/// Split a trailing `[relation]` off a link label.
 fn split_relation(label: &str) -> (String, Option<Relation>) {
     let trimmed = label.trim_end();
     let Some(open) = trimmed.rfind('[') else {
@@ -229,7 +179,6 @@ fn split_relation(label: &str) -> (String, Option<Relation>) {
             None => (Polarity::Neutral, inner),
         },
     };
-    // An empty neutral `[]` is not a relation, just brackets.
     if tag.is_empty() && polarity == Polarity::Neutral {
         return (label.to_string(), None);
     }
@@ -242,8 +191,6 @@ fn split_relation(label: &str) -> (String, Option<Relation>) {
     )
 }
 
-/// Split an ordered-list marker off an item's text: any run of decimal digits
-/// followed by a dot, or exactly one ASCII letter followed by a dot.
 fn split_ordinal(text: &str) -> (Option<String>, String) {
     let digits = text.chars().take_while(|c| c.is_ascii_digit()).count();
     let marker_len = if digits > 0 {
@@ -260,9 +207,6 @@ fn split_ordinal(text: &str) -> (Option<String>, String) {
     (None, text.to_string())
 }
 
-// ── Inline markup ──────────────────────────────────────────────────────────
-
-/// A run of text with one inline style.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Span {
     pub kind: SpanKind,
@@ -272,36 +216,19 @@ pub struct Span {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpanKind {
     Plain,
-    /// `*strong*`
     Strong,
-    /// `_emphasis_`
     Emphasis,
-    /// `` `code` ``
     Code,
 }
 
-/// Whitespace for inline purposes, which per spec includes the zero-width
-/// space.
 fn is_inline_whitespace(c: char) -> bool {
     c.is_whitespace() || c == '\u{200B}'
 }
 
-/// The spec excepts a toggle "between two symbols" from toggling. Full
-/// Unicode punctuation-and-symbol categories would need a table this crate
-/// does not carry, so the check covers ASCII punctuation; a non-ASCII symbol
-/// neighbour is treated as an ordinary character. Recorded as a limitation.
 fn is_symbolic(c: char) -> bool {
     c.is_ascii_punctuation()
 }
 
-/// Parse one line's inline markup into spans.
-///
-/// Toggle rules, per spec: a toggle character (`*`, `_`, `` ` ``) toggles only
-/// if at least one neighbour is a non-whitespace character that is not the
-/// toggle character itself, and not if both neighbours are symbols. An open
-/// style closes automatically at the end of the line, because inline markup
-/// never crosses lines. Inside an inline code span only the backtick is
-/// recognized.
 pub fn spans(line: &str) -> Vec<Span> {
     let chars: Vec<char> = line.chars().collect();
     let mut out: Vec<Span> = Vec::new();
@@ -330,7 +257,6 @@ pub fn spans(line: &str) -> Vec<Span> {
         let toggles = match toggle_kind {
             None => None,
             Some(candidate) => {
-                // Inside code, only the backtick closes.
                 if kind == SpanKind::Code && candidate != SpanKind::Code {
                     None
                 } else {
@@ -358,7 +284,6 @@ pub fn spans(line: &str) -> Vec<Span> {
         }
         index += 1;
     }
-    // Auto-close at end of line: whatever is open flushes with its style.
     flush(&mut out, &mut current, kind);
     out
 }

@@ -1,8 +1,3 @@
-//! Deadline behavior for the Misfin receive path.
-//!
-//! This is a child of `server`, so it can exercise the private budget and
-//! receive functions without widening the production API.
-
 use std::future;
 use std::io;
 use std::pin::Pin;
@@ -76,7 +71,6 @@ async fn whole_receive_budget_is_fixed_at_acceptance_across_steps() {
         .await
         .unwrap();
 
-    // The two phases consumed nine seconds of the same ten-second epoch.
     assert!(budget.check().is_ok());
     advance(Duration::from_secs(1)).await;
     assert_timeout(budget.check().unwrap_err(), "misfin receive timed out");
@@ -232,7 +226,6 @@ async fn blocked_response_write_times_out_after_delivery_is_committed_once() {
         Duration::from_secs(10),
     )
     .unwrap();
-    // The request fits in the pipe, while the complete reply does not.
     let (mut server_stream, mut client_stream) = tokio::io::duplex(64);
     client_stream
         .write_all(b"misfin://mark@example.test hello\r\n")

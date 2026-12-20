@@ -1,23 +1,3 @@
-//! The misfin server's durable mailbox, redb-backed.
-//!
-//! [`MailboxStore`] is where received mail lands. One redb file holds every
-//! mailbox this server serves; messages are appended under a monotonic sequence
-//! number and indexed per recipient mailbox so the inbox-read path
-//! ([`MailboxStore::list`]) is a single multimap lookup. A sender table
-//! records the first time each sender certificate fingerprint is seen, and a
-//! sender-identity table pins each claimed `mailbox@host` to the fingerprint
-//! that first used it — the store side of trust-on-first-use (the spec: a
-//! sender's identity *is* its fingerprint).
-//!
-//! ## Schema
-//!
-//! - `messages`: `u64` (sequence) → `&[u8]` (JSON [`ReceivedMessage`])
-//! - `mailbox_index`: multimap `&str` (recipient addr-spec) → `u64` (sequence)
-//! - `meta`: `&str` (`"next_seq"`) → `u64` (the next sequence to allot)
-//! - `senders`: `&str` (sender fingerprint) → `u64` (first-seen unix secs)
-//! - `sender_identities`: `&str` (claimed addr-spec) → `&[u8]` (JSON
-//!   [`PinnedIdentity`]: fingerprint + first-seen)
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -35,46 +15,26 @@ const SENDER_IDENTITIES: TableDefinition<&str, &[u8]> = TableDefinition::new("se
 
 const NEXT_SEQ_KEY: &str = "next_seq";
 
-/// One delivered misfin message, as held in a mailbox and surfaced to the inbox.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReceivedMessage {
-    /// Monotonic per-store sequence number (also the delivery order).
     pub seq: u64,
-    /// The recipient mailbox addr-spec (`mailbox@host`) this was addressed to.
     pub recipient: String,
-    /// SHA-256 hex fingerprint of the sender's client certificate — the sender's
-    /// misfin identity. Always present (the cert is required to deliver).
     pub sender_fingerprint: String,
-    /// The sender's claimed addr-spec, read from the certificate's USER_ID +
-    /// SUBJECT_ALT_NAME. `None` when the certificate carries no misfin
-    /// identity.
     pub sender_address: Option<String>,
-    /// The message body (gemtext), verbatim.
     pub body: String,
-    /// Delivery time, unix seconds.
     pub received_at: u64,
 }
 
-/// Whether a sender fingerprint had been seen before this delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SenderSeen {
-    /// First contact — the fingerprint was recorded just now.
     First,
-    /// A fingerprint the store had already recorded.
     Known,
 }
 
-/// The result of checking a claimed sender address against its pinned
-/// fingerprint (trust-on-first-use).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IdentityCheck {
-    /// First contact for this address — the fingerprint was pinned just now.
     First,
-    /// The fingerprint matches the pin.
     Match,
-    /// The address is known under a different fingerprint. The pin is *not*
-    /// updated; releasing it is a deliberate operator action
-    /// ([`MailboxStore::forget_sender_identity`]).
     Changed { pinned_fingerprint: String },
 }
 
@@ -84,9 +44,6 @@ struct PinnedIdentity {
     first_seen: u64,
 }
 
-/// A redb-backed mailbox store for a misfin server. `Clone` shares the same
-/// underlying database (cheap `Arc` clone), so a clone handed to a connection
-/// task reads and writes the same file.
 #[derive(Clone)]
 pub struct MailboxStore {
     db: Arc<Database>,
@@ -96,7 +53,6 @@ fn storage_err(error: impl std::fmt::Display) -> MisfinServerError {
     MisfinServerError::Storage(error.to_string())
 }
 
-/// Touch every table so reads succeed before the first delivery.
 fn init_tables(db: &Database) -> Result<(), MisfinServerError> {
     let txn = db.begin_write().map_err(storage_err)?;
     {
@@ -112,15 +68,12 @@ fn init_tables(db: &Database) -> Result<(), MisfinServerError> {
 }
 
 impl MailboxStore {
-    /// Open or create the mailbox database at `path`.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, MisfinServerError> {
         let db = Database::create(path).map_err(storage_err)?;
         init_tables(&db)?;
         Ok(Self { db: Arc::new(db) })
     }
 
-    /// Open an in-memory mailbox (redb's in-memory backend). Nothing persists;
-    /// used by tests and ephemeral servers.
     pub fn in_memory() -> Result<Self, MisfinServerError> {
         let db = Database::builder()
             .create_with_backend(redb::backends::InMemoryBackend::new())
@@ -129,7 +82,6 @@ impl MailboxStore {
         Ok(Self { db: Arc::new(db) })
     }
 
-    /// Append a delivered message to `recipient`'s mailbox. Returns its sequence.
     pub fn store(
         &self,
         recipient: &MisfinAddress,
@@ -176,8 +128,6 @@ impl MailboxStore {
         Ok(seq)
     }
 
-    /// Record that `fingerprint` sent mail at `now`, returning whether it was
-    /// seen for the first time. The first-seen timestamp is never overwritten.
     pub fn record_sender(
         &self,
         fingerprint: &str,
@@ -198,9 +148,6 @@ impl MailboxStore {
         Ok(seen)
     }
 
-    /// Check `fingerprint` against the pin for the claimed `addr_spec`,
-    /// pinning it on first contact. A changed fingerprint never overwrites
-    /// the pin.
     pub fn check_and_record_identity(
         &self,
         addr_spec: &str,
@@ -244,9 +191,6 @@ impl MailboxStore {
         Ok(check)
     }
 
-    /// Release the fingerprint pin for `addr_spec` (an operator action, e.g.
-    /// after a sender legitimately rotated keys). Returns whether a pin
-    /// existed.
     pub fn forget_sender_identity(&self, addr_spec: &str) -> Result<bool, MisfinServerError> {
         let txn = self.db.begin_write().map_err(storage_err)?;
         let existed;
@@ -258,8 +202,6 @@ impl MailboxStore {
         Ok(existed)
     }
 
-    /// Every message addressed to `mailbox` (a `mailbox@host` addr-spec), in
-    /// delivery order.
     pub fn list(&self, mailbox: &str) -> Result<Vec<ReceivedMessage>, MisfinServerError> {
         let txn = self.db.begin_read().map_err(storage_err)?;
         let index = txn
@@ -352,7 +294,6 @@ mod tests {
                 pinned_fingerprint: "fp-1".to_string()
             }
         );
-        // The pin was not overwritten by the failed attempt.
         assert_eq!(
             store
                 .check_and_record_identity("ana@other.test", "fp-1", 40)

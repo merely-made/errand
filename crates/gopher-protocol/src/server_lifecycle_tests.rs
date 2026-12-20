@@ -141,8 +141,6 @@ async fn capacity_waits_on_a_real_handler_and_reuses_its_slot() {
         .unwrap();
     assert_eq!(response, b"second");
 
-    // The two requests passed through handler barriers in order, establishing
-    // that capacity was enforced and the completed first task freed its slot.
     stop.send(()).unwrap();
     timeout(Duration::from_secs(2), server)
         .await

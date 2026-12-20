@@ -4,13 +4,6 @@ use rustls::pki_types::{CertificateDer, UnixTime};
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::{DigitallySignedStruct, DistinguishedName, SignatureScheme};
 
-/// A client-certificate verifier that requests a certificate but accepts any the
-/// client presents (TOFU-permissive) and does not *require* one — a client with
-/// no certificate still completes the handshake, so the server can reply 60 at
-/// the application layer rather than failing the handshake. Never use for
-/// CA-anchored TLS. A presented certificate's handshake signature is still
-/// checked by rustls, so a sender fingerprint is only claimed by a client
-/// holding that certificate's key.
 #[derive(Debug)]
 pub(super) struct AcceptAnyClient {
     pub(super) algorithms: WebPkiSupportedAlgorithms,

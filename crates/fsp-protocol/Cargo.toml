@@ -12,7 +12,6 @@ categories = ["network-programming"]
 readme = "README.md"
 
 [features]
-# The wire format is dep-free and always compiled; the client needs a runtime.
 default = ["client"]
 client = ["dep:tokio"]
 

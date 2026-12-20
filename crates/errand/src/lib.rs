@@ -1,35 +1,4 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! # errand
-//!
-//! Async small-web ("smolweb") transport in one scheme-routed call. `errand`
-//! fetches a URL over a small-web protocol and hands back the raw bytes, a
-//! normalized [`Status`], and a MIME hint. It speaks **gemini** (TLS, TOFU),
-//! **gopher**, **finger**, **spartan**, **nex**, **guppy**, and **titan**,
-//! routed by scheme.
-//!
-//! Alongside the read schemes sit two **write companions**: [`titan_upload`]
-//! (gemini's upload sibling) and [`misfin_send`] (gemini-style mail delivery,
-//! with a caller-supplied client certificate). These are not fetchable schemes,
-//! so they are direct calls, not part of [`fetch`].
-//!
-//! It does not speak HTTP, on purpose. HTTP is already well served (reqwest), and
-//! a browser-extension host gets HTTP from the browser. `errand` fills the gap
-//! those leave: the protocols of the small web, with no large dependency cone.
-//!
-//! ```no_run
-//! # async fn run() -> Result<(), errand::Error> {
-//! let page = errand::fetch("gemini://geminiprotocol.net/").await?;
-//! if page.status == errand::Status::Success {
-//!     println!("{} bytes of {}", page.body.len(), page.mime().unwrap_or("?"));
-//! }
-//! # Ok(()) }
-//! ```
-
+#![cfg_attr(doctest, doc = include_str!("../tests/doctests.md"))]
 mod finger;
 mod gemini;
 mod gopher;
@@ -40,12 +9,6 @@ mod scroll;
 mod spartan;
 mod titan;
 
-/// Smolweb document parsers: model-free, host-agnostic per-format parsers that turn
-/// a protocol's bytes into a small AST. Separate from the transport above; a consumer
-/// composes them (fetch, then parse) or parses a local file with no fetch at all. The
-/// dep-free parsers (gemtext, gopher, nex, …) are always available; only the feed
-/// (RSS/Atom) parser, which needs an XML reader, sits behind the `parse-feed` feature.
-/// See [`parse`] for the per-format submodules.
 pub mod parse;
 #[cfg(feature = "serve")]
 pub mod serve;
@@ -64,17 +27,9 @@ pub use titan::{
     upload_with_identity_and_options as titan_upload_with_identity_and_options,
     upload_with_options as titan_upload_with_options,
 };
-// The TOFU store moved to gemini-protocol with the TLS it guards, and is
-// re-exported here so hosts that install one (genet-documents, mere's fetch)
-// keep the same `errand::` path and the same types.
 pub use gemini_protocol::{InMemoryTofu, PermissiveTofu, TofuStore, set_trust_store};
 pub use url::Url;
 
-/// Bounds for one network operation, including DNS/connect/TLS and all I/O.
-/// Defaults: 30 seconds, 4096 request bytes, 4096 bytes per response header
-/// line (including CRLF), and 64 MiB of response body. Native protocol ceilings
-/// remain effective. Request bytes include an upload's line and payload;
-/// protocols without a response header ignore the header budget.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FetchOptions {
     pub timeout: std::time::Duration,
@@ -93,30 +48,19 @@ impl Default for FetchOptions {
     }
 }
 
-/// A small-web scheme `errand` can route.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scheme {
-    /// `gemini://`, TLS on port 1965.
     Gemini,
-    /// `gopher://`, plaintext on port 70.
     Gopher,
-    /// `finger://`, plaintext on port 79.
     Finger,
-    /// `spartan://`, plaintext on port 300.
     Spartan,
-    /// `nex://`, plaintext on port 1900.
     Nex,
-    /// `guppy://`, UDP on port 6775.
     Guppy,
-    /// `titan://`, TLS on port 1965 (upload companion to gemini).
     Titan,
-    /// `scroll://`, TLS on port 5699 (gemini's shape plus language
-    /// negotiation, document metadata, and UDC classification).
     Scroll,
 }
 
 impl Scheme {
-    /// The scheme's conventional default port.
     pub fn default_port(self) -> u16 {
         match self {
             Scheme::Gemini => 1965,
@@ -130,7 +74,6 @@ impl Scheme {
         }
     }
 
-    /// Map a URL scheme string to a [`Scheme`], or `None` if it is not smolweb.
     pub fn parse(scheme: &str) -> Option<Scheme> {
         match scheme {
             "gemini" => Some(Scheme::Gemini),
@@ -146,49 +89,25 @@ impl Scheme {
     }
 }
 
-/// A normalized cross-protocol response status. The protocol's own numeric code,
-/// where it has one (gemini, spartan, guppy, titan), is preserved in
-/// [`Response::raw_status`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
-    /// The body is content of the type named in [`Response::meta`] (gemini 2x,
-    /// spartan 2, guppy 2x, and every gopher/finger/nex reply).
     Success,
-    /// The server wants input; `meta` is the prompt (gemini 1x, guppy 1x).
     Input,
-    /// `meta` is a URL to follow (gemini 3x, spartan 3, guppy 3x). `errand` does
-    /// not follow redirects itself; the caller decides.
     Redirect,
-    /// The request failed; `meta` is a human-readable reason (gemini 4x/5x,
-    /// spartan 4/5, guppy 4x/5x).
     Failure,
-    /// A client certificate is required (gemini 6x).
     CertRequired,
 }
 
-/// One smolweb response: a normalized [`Status`], the protocol `meta` line (a
-/// MIME type, prompt, redirect target, or reason depending on the status), and
-/// the raw body bytes.
 #[derive(Clone, Debug)]
 pub struct Response {
-    /// The URL that was fetched.
     pub url: Url,
-    /// The normalized status.
     pub status: Status,
-    /// The protocol's own two-digit code, for gemini, spartan, guppy, and titan.
-    /// `None` for gopher, finger, and nex, which carry no status.
     pub raw_status: Option<u8>,
-    /// The header's meta field: a MIME type on success, otherwise a prompt,
-    /// redirect target, or reason. May be empty.
     pub meta: String,
-    /// The response body. Empty for non-success statuses, where the payload is
-    /// the `meta` line instead.
     pub body: Vec<u8>,
 }
 
 impl Response {
-    /// The MIME type for a [`Status::Success`] response: `meta` up to the first
-    /// `;` parameter, trimmed. `None` for non-success statuses or empty meta.
     pub fn mime(&self) -> Option<&str> {
         if self.status != Status::Success {
             return None;
@@ -198,35 +117,18 @@ impl Response {
     }
 }
 
-/// A transport error.
 #[derive(Clone, Debug)]
 pub enum Error {
-    /// The URL's scheme is not a smolweb scheme `errand` routes.
     UnsupportedScheme(String),
-    /// The URL could not be parsed, or it lacks a host.
     BadUrl(String),
-    /// The TCP/TLS/UDP connection could not be established.
     Connect(String),
-    /// A read or write failed mid-exchange.
     Io(String),
-    /// The response violated the protocol grammar (e.g. a malformed header).
     Protocol(String),
-    /// The request did not complete within the caller-supplied timeout.
     Timeout,
-    /// A whole Misfin send exceeded its budget. A parsed acknowledgment, if
-    /// observed before expiry during cleanup, is retained without normalization.
-    /// Without one, delivery may still have occurred; never automatically resend.
     MisfinSendTimeout { receipt: Option<MisfinSendReceipt> },
-    /// A Gemini capsule target's certificate no longer matches its pinned fingerprint —
-    /// a man-in-the-middle, a server key rotation, or a moved host. The
-    /// request was *not* sent. Never silently re-pinned: the embedder decides
-    /// (warn, then re-pin via the [`TofuStore`] if the change is legitimate).
     CertificateChanged {
-        /// Lowercase host, plus a port when it is not Gemini's default.
         host: String,
-        /// The previously pinned fingerprint, lowercase hex.
         pinned: String,
-        /// The fingerprint just presented, lowercase hex.
         seen: String,
     },
 }
@@ -256,38 +158,21 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// A borrowed Gemini body fragment observed before the connection closes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BodyChunk<'a> {
-    /// The successful response's MIME type, without parameters.
     pub content_type: Option<&'a str>,
-    /// Exact bytes from this transport read.
     pub bytes: &'a [u8],
 }
 
-/// Fetch `url` over its smolweb scheme. Convenience wrapper over [`fetch_url`]
-/// that parses the string first.
 pub async fn fetch(url: &str) -> Result<Response, Error> {
     let parsed = Url::parse(url).map_err(|e| Error::BadUrl(e.to_string()))?;
     fetch_url(&parsed).await
 }
 
-/// Fetch an already-parsed `url`, routing by scheme. The body is read in full
-/// (smolweb servers close the connection when the response ends).
-///
-/// This is the single load-bearing transport entry: every public fetch helper
-/// (`fetch`, `fetch_timeout`, `fetch_url_timeout`) routes through it. It emits one
-/// structured `tracing` event per call on target `"errand"` — DEBUG on completion
-/// (query-free URL, scheme, status, raw_status, byte_len, elapsed_ms) and WARN on
-/// failure (query-free URL, scheme, error, elapsed_ms). The facade only emits;
-/// the consuming app installs the subscriber and chooses the level.
 pub async fn fetch_url(url: &Url) -> Result<Response, Error> {
     fetch_url_with_options(url, &FetchOptions::default()).await
 }
 
-/// Fetch one Gemini URL while presenting a caller-owned client certificate.
-/// Other schemes are refused before the network so identity material can
-/// never cross a protocol boundary by accident.
 pub async fn fetch_url_with_identity(
     url: &Url,
     identity: GeminiClientIdentity<'_>,
@@ -298,10 +183,6 @@ pub async fn fetch_url_with_identity(
     fetch_url_with_identity_and_options(url, Some(identity), &FetchOptions::default()).await
 }
 
-/// Fetch one Gemini URL and report body fragments as they arrive.
-///
-/// The terminal response remains fully buffered, so exact-byte custody users
-/// and incremental presentation users share one network exchange.
 pub async fn fetch_gemini_url_streaming<F>(url: &Url, on_chunk: F) -> Result<Response, Error>
 where
     F: FnMut(BodyChunk<'_>),
@@ -309,7 +190,6 @@ where
     fetch_gemini_url_streaming_with_options(url, &FetchOptions::default(), on_chunk).await
 }
 
-/// [`fetch_gemini_url_streaming`], presenting a caller-owned certificate.
 pub async fn fetch_gemini_url_streaming_with_identity<F>(
     url: &Url,
     identity: GeminiClientIdentity<'_>,
@@ -327,7 +207,6 @@ where
     .await
 }
 
-/// Fetch Gemini with caller bounds and streaming delivery.
 pub async fn fetch_gemini_url_streaming_with_options<F>(
     url: &Url,
     options: &FetchOptions,
@@ -339,7 +218,6 @@ where
     fetch_gemini_url_streaming_with_identity_and_options(url, None, options, on_chunk).await
 }
 
-/// Bounded streaming fetch with an optional caller-selected identity.
 pub async fn fetch_gemini_url_streaming_with_identity_and_options<F>(
     url: &Url,
     identity: Option<GeminiClientIdentity<'_>>,
@@ -364,19 +242,15 @@ where
     result
 }
 
-/// Parse and fetch with caller-owned limits.
 pub async fn fetch_with_options(url: &str, options: &FetchOptions) -> Result<Response, Error> {
     let parsed = Url::parse(url).map_err(|e| Error::BadUrl(e.to_string()))?;
     fetch_url_with_options(&parsed, options).await
 }
 
-/// Fetch with caller-owned limits.
 pub async fn fetch_url_with_options(url: &Url, options: &FetchOptions) -> Result<Response, Error> {
     fetch_url_with_identity_and_options(url, None, options).await
 }
 
-/// Fetch with caller limits and an optional Gemini identity. A supplied
-/// identity is refused for every other scheme before any connection.
 pub async fn fetch_url_with_identity_and_options(
     url: &Url,
     identity: Option<GeminiClientIdentity<'_>>,
@@ -431,8 +305,6 @@ fn trace_url(url: &Url) -> Url {
     redacted
 }
 
-/// Scheme routing for [`fetch_url`], split out so the public entry can time and
-/// trace the whole exchange in one place.
 async fn fetch_url_inner(
     url: &Url,
     identity: Option<GeminiClientIdentity<'_>>,
@@ -451,15 +323,11 @@ async fn fetch_url_inner(
     }
 }
 
-/// Fetch `url` with a per-request timeout. Returns [`Error::Timeout`] if the
-/// fetch does not complete within `timeout`.
 pub async fn fetch_timeout(url: &str, timeout: std::time::Duration) -> Result<Response, Error> {
     let parsed = Url::parse(url).map_err(|e| Error::BadUrl(e.to_string()))?;
     fetch_url_timeout(&parsed, timeout).await
 }
 
-/// Fetch an already-parsed `url` with a per-request timeout. Returns
-/// [`Error::Timeout`] if the fetch does not complete within `timeout`.
 pub async fn fetch_url_timeout(url: &Url, timeout: std::time::Duration) -> Result<Response, Error> {
     fetch_url_with_options(
         url,
@@ -471,7 +339,6 @@ pub async fn fetch_url_timeout(url: &Url, timeout: std::time::Duration) -> Resul
     .await
 }
 
-/// [`fetch_url_with_identity`] with a per-request timeout.
 pub async fn fetch_url_timeout_with_identity(
     url: &Url,
     identity: GeminiClientIdentity<'_>,
@@ -488,7 +355,6 @@ pub async fn fetch_url_timeout_with_identity(
     .await
 }
 
-/// [`fetch_gemini_url_streaming`] with a per-request timeout.
 pub async fn fetch_gemini_url_streaming_timeout<F>(
     url: &Url,
     timeout: std::time::Duration,
@@ -508,7 +374,6 @@ where
     .await
 }
 
-/// [`fetch_gemini_url_streaming_with_identity`] with a per-request timeout.
 pub async fn fetch_gemini_url_streaming_timeout_with_identity<F>(
     url: &Url,
     identity: GeminiClientIdentity<'_>,

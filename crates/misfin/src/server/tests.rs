@@ -8,7 +8,6 @@ use rustls::{
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-/// A "now" inside the minted certificates' validity window (2024-2099).
 const NOW: u64 = 1_750_000_000;
 
 fn spec(addr: &str) -> MisfinIdentitySpec {
@@ -18,7 +17,6 @@ fn spec(addr: &str) -> MisfinIdentitySpec {
     }
 }
 
-/// Mint a certificate DER for use as a peer/client certificate in a test.
 pub(super) fn cert_der(seed: u8, addr: &str) -> Vec<u8> {
     deterministic_identity(&[seed; 32], &spec(addr))
         .unwrap()
@@ -60,14 +58,12 @@ fn no_certificate_is_rejected_with_60() {
 fn malformed_request_is_rejected_with_59() {
     let (dispatcher, _) = dispatcher_for("mark@example.test");
     let cert = CertificateDer::from(cert_der(3, "ana@other.test"));
-    // No space → no message.
     assert_eq!(
         dispatcher
             .dispatch("misfin://mark@example.test", Some(&cert), NOW)
             .status,
         59
     );
-    // Wrong scheme.
     assert_eq!(
         dispatcher
             .dispatch("gemini://mark@example.test hi", Some(&cert), NOW)
@@ -132,7 +128,6 @@ fn a_changed_fingerprint_for_a_known_identity_is_rejected_with_63() {
     );
     assert_eq!(response.status, 63, "same claimed address, new key");
 
-    // The original key keeps working.
     assert_eq!(
         dispatcher
             .dispatch("misfin://mark@example.test still me", Some(&first), NOW + 2)
@@ -147,7 +142,6 @@ fn an_expired_certificate_is_rejected_with_62() {
     let expired =
         crate::identity::identity_with_validity_years(&spec("old@stale.test"), 2001, 2003).unwrap();
     let cert = CertificateDer::from(expired.certificate_der);
-    // `now` far beyond 2003.
     let response = dispatcher.dispatch("misfin://mark@example.test hi", Some(&cert), 1_800_000_000);
     assert_eq!(response.status, 62);
 }
@@ -235,7 +229,6 @@ async fn an_over_long_request_line_gets_59() {
             .await;
     });
 
-    // Raw client: 3000 bytes, no CRLF.
     let raw = raw_exchange(addr, &"x".repeat(3000)).await;
     assert!(raw.starts_with("59 "), "expected 59, got {raw:?}");
 
@@ -243,8 +236,6 @@ async fn an_over_long_request_line_gets_59() {
     let _ = serve.await;
 }
 
-/// A raw TLS exchange for wire-level tests the public client refuses to
-/// produce (e.g. over-long request lines).
 async fn raw_exchange(addr: SocketAddr, line: &str) -> String {
     let mut tls = test_tls_client(addr).await;
     tls.write_all(format!("{line}\r\n").as_bytes())

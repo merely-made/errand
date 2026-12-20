@@ -1,17 +1,9 @@
-//! One native Scroll exchange over a caller-owned connection.
-//!
-//! The caller owns addressing, TLS, certificates, admission, storage and task
-//! lifetime. No listener is opened and no task is spawned here. The handler
-//! receives language preferences and the abstract flag unchanged; selecting a
-//! language or deciding authority is its responsibility.
-
 use std::{future::Future, io, time::Duration};
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::{Header, Reply, Request, ResponseLimits, Status, parse_request};
 
-/// Resolve one native request. Implemented for async closures.
 pub trait Handler: Send + Sync {
     fn handle(&self, request: Request) -> impl Future<Output = Reply> + Send;
 }
@@ -26,13 +18,10 @@ where
     }
 }
 
-/// Bounds supplied by the host. Request size includes its terminating CRLF.
 #[derive(Clone, Copy, Debug)]
 pub struct ServerConfig {
     pub max_request_bytes: usize,
     pub response_limits: ResponseLimits,
-    /// One deadline covering request read, handler, response write and flush.
-    /// Synchronous work within a handler must arrange its own preemption.
     pub timeout: Duration,
 }
 
@@ -46,12 +35,6 @@ impl Default for ServerConfig {
     }
 }
 
-/// Read one request and write/flush one validated reply. The stream remains
-/// borrowed: the caller closes it after completion, refusal or cancellation.
-/// Dropping this future stops all of its work; no background work survives it.
-/// Invalid request envelopes receive `59`; invalid handler responses return an
-/// error before writing any response bytes. Host policy validates authority and
-/// decides which requested language, if any, it can serve.
 pub async fn serve_connection<S>(
     stream: &mut S,
     handler: &impl Handler,
@@ -91,18 +74,6 @@ where
     .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "Scroll exchange deadline"))?
 }
 
-/// Serve one exchange until the caller signals shutdown.
-///
-/// Shutdown takes priority when both branches are ready and returns
-/// [`io::ErrorKind::Interrupted`], dropping all inline exchange work before
-/// returning. The existing [`ServerConfig::timeout`] still covers the entire
-/// exchange; this companion neither renews it nor adds a grace period.
-///
-/// The stream remains borrowed and is never closed or shut down here. The
-/// caller must retire it after interruption or other partial failure: consumed
-/// request bytes, emitted response bytes and handler effects cannot be undone.
-/// Dropping this future also drops its inline work. Synchronous handler/carrier
-/// work must arrange its own preemption; cancellation is cooperative.
 pub async fn serve_connection_until_shutdown<S>(
     stream: &mut S,
     handler: &impl Handler,
@@ -149,7 +120,6 @@ async fn read_request<S: AsyncRead + Unpin>(
             }
             return Ok(Some(request));
         }
-        // A bare LF can never become a valid CRLF envelope.
         if byte[0] == b'\n' {
             return Ok(None);
         }

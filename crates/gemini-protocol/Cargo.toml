@@ -12,22 +12,9 @@ categories = ["network-programming"]
 readme = "README.md"
 
 [features]
-# Three layers, because they have genuinely different dependency costs and
-# genuinely different consumers.
-#
-# - gemtext (always on, no deps): the document grammar. Five other smolweb
-#   protocols serve text/gemini bodies, so this is the piece most consumers
-#   want and the one that should never drag in a TLS stack.
-# - client: the request/response over *any* AsyncRead + AsyncWrite. Gemini
-#   over an already-encrypted carrier (a Reticulum link, say) needs exactly
-#   this and no TLS at all.
-# - tls: TCP + rustls + trust-on-first-use pinning, and titan upload, which
-#   shares gemini's TLS. This is the ordinary internet client.
 default = ["tls"]
 client = ["dep:tokio", "dep:url", "tokio/time"]
 tls = ["client", "dep:rustls", "dep:tokio-rustls", "dep:ring"]
-# Serving. Implies tls, because gemini mandates it. Off by default: a client
-# must not carry listeners and certificate handling it will never run.
 server = ["tls", "dep:log", "tokio/rt", "tokio/time", "tokio/macros"]
 
 [dependencies]
@@ -36,9 +23,6 @@ tokio = { version = "1", default-features = false, features = [
     "net",
     "io-util",
 ], optional = true }
-# TLS for gemini: rustls on the ring provider, with a trust-on-first-use
-# verifier (capsules are conventionally self-signed). aws-lc-rs is left off so
-# the crate builds without a C toolchain.
 rustls = { version = "0.23", default-features = false, features = [
     "ring",
     "std",
@@ -48,7 +32,6 @@ tokio-rustls = { version = "0.26", default-features = false, features = [
     "ring",
     "tls12",
 ], optional = true }
-# SHA-256 of leaf certificates, for TOFU pinning.
 ring = { version = "0.17", optional = true }
 log = { version = "0.4", optional = true }
 

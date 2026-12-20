@@ -1,46 +1,12 @@
-//! Scroll's request and response grammar.
-//!
-//! Dependency-free and always compiled.
-//!
-//! ```text
-//! request           = <URI> SP <LanguageList> CRLF
-//! metadata request  = <URI> SP "+" <LanguageList> CRLF
-//!
-//! success  = "2" DIGIT SP <Mimetype> CRLF
-//!            <Author> CRLF
-//!            <PublishDate> CRLF
-//!            <ModificationDate> CRLF
-//!            <Data>
-//! other    = <Status> SP <Description> CRLF
-//! ```
-//!
-//! Two things distinguish scroll from its gemini base. The request carries the
-//! client's **acceptable languages** (BCP47, comma-separated, most-preferred
-//! first), and a success response carries **three metadata lines** before the
-//! body: author, publish date, modification date, each possibly blank. Status
-//! codes are gemini's, except that a success's second digit is a **Universal
-//! Decimal Classification class** rather than free.
-
-/// Scroll's well-known port (not stated in the spec text; confirmed against
-/// the smolnet-portal implementation, which proxies real scroll servers).
 pub const DEFAULT_PORT: u16 = 5699;
 
-/// Status classes, one per leading digit — gemini's, by the spec's own
-/// reference: "Status codes remain the same as in Gemini."
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
-    /// `1x`: input wanted; the description is the prompt. `11` is sensitive
-    /// input (a password), which a client should mask.
     Input,
-    /// `2x`: success. The second digit is the document's [`UdcClass`].
     Success,
-    /// `3x`: redirect.
     Redirect,
-    /// `4x`: temporary failure.
     TemporaryFailure,
-    /// `5x`: permanent failure.
     PermanentFailure,
-    /// `6x`: a client certificate is required.
     CertificateRequired,
 }
 
@@ -58,35 +24,21 @@ impl Status {
     }
 }
 
-/// The Universal Decimal Classification class a success code's second digit
-/// names. Scroll is the only small-web protocol whose responses classify
-/// their own subject matter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UdcClass {
-    /// 0: general knowledge, documentation, computer science, news, data.
     Science,
-    /// 1: philosophy, psychology.
     Philosophy,
-    /// 2: religion, theology, scripture.
     Religion,
-    /// 3: social sciences, law, politics, economics, education.
     SocialSciences,
-    /// 4: the default: general menus, indexes, directories, unclassed media.
     General,
-    /// 5: mathematics, natural science.
     Mathematics,
-    /// 6: applied science, medicine, technology, engineering.
     AppliedScience,
-    /// 7: arts, entertainment, sport, fitness.
     Arts,
-    /// 8: linguistics, literature, memoirs, personal logs, reviews.
     Literature,
-    /// 9: geography, history, biography.
     History,
 }
 
 impl UdcClass {
-    /// The class a success code carries in its second digit.
     pub fn from_code(code: u8) -> Option<Self> {
         if !(20..30).contains(&code) {
             return None;
@@ -106,40 +58,20 @@ impl UdcClass {
     }
 }
 
-/// Build a request line, including its CRLF.
-///
-/// `languages` are BCP47 tags, most preferred first. `metadata` asks for the
-/// resource's abstract instead of its body (the `+` prefix on the language
-/// list).
-///
-/// ```
-/// assert_eq!(
-///     scroll_protocol::request_line("scroll://example.net/page.scroll", &["en-US", "en"], false),
-///     "scroll://example.net/page.scroll en-US,en\r\n"
-/// );
-/// assert_eq!(
-///     scroll_protocol::request_line("scroll://example.net/page.scroll", &["en"], true),
-///     "scroll://example.net/page.scroll +en\r\n"
-/// );
-/// ```
 pub fn request_line(uri: &str, languages: &[&str], metadata: bool) -> String {
     let plus = if metadata { "+" } else { "" };
     format!("{uri} {plus}{}\r\n", languages.join(","))
 }
 
-/// A parsed request, which is what a server reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     pub uri: String,
     pub languages: Vec<String>,
-    /// Whether the `+` metadata flag was present.
     pub metadata: bool,
 }
 
-/// Parse a request line.
 pub fn parse_request(line: &str) -> Option<Request> {
     let line = line.trim_end_matches(['\r', '\n']);
-    // The spec forbids a leading byte order mark.
     if line.starts_with('\u{FEFF}') {
         return None;
     }
@@ -166,15 +98,8 @@ pub fn parse_request(line: &str) -> Option<Request> {
     })
 }
 
-/// A success response's header: the status line plus the three metadata lines.
-///
-/// Dates are kept **verbatim** as the ISO 8601 strings the server sent, rather
-/// than parsed into a date type: the crate takes no time dependency, and a
-/// projection layer deciding how to render a date should see exactly what was
-/// said. A blank line means unspecified and surfaces as `None`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SuccessHeader {
-    /// The full two-digit code, e.g. `20`, `24`, `27`.
     pub code: u8,
     pub mimetype: String,
     pub author: Option<String>,
@@ -183,18 +108,14 @@ pub struct SuccessHeader {
 }
 
 impl SuccessHeader {
-    /// The UDC class the second digit names.
     pub fn class(&self) -> Option<UdcClass> {
         UdcClass::from_code(self.code)
     }
 }
 
-/// A response header: either a success with its metadata, or a status line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Header {
     Success(SuccessHeader),
-    /// Every non-`2x` class: the code and its description. For `1x` the
-    /// description is the input prompt.
     Meta {
         code: u8,
         status: Status,
@@ -202,15 +123,12 @@ pub enum Header {
     },
 }
 
-/// A native response, ready for a caller-owned transport. An abstract response
-/// uses the same header and puts the exact abstract bytes in `body`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reply {
     pub header: Header,
     pub body: Vec<u8>,
 }
 
-/// Host-selected response limits. Header limits include each line's CRLF.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResponseLimits {
     pub max_header_line_bytes: usize,
@@ -226,7 +144,6 @@ impl Default for ResponseLimits {
     }
 }
 
-/// A response cannot be represented faithfully within the supplied limits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MalformedReply(pub String);
 
@@ -239,10 +156,6 @@ impl std::fmt::Display for MalformedReply {
 impl std::error::Error for MalformedReply {}
 
 impl Reply {
-    /// Validate before producing any wire bytes. Header fields must be single
-    /// lines without control characters; dates stay verbatim, as in
-    /// [`SuccessHeader`]. Content metadata semantics belong to the publisher.
-    /// The encoder does not select a language, document, or abstract.
     pub fn encode(&self, limits: ResponseLimits) -> Result<Vec<u8>, MalformedReply> {
         let invalid = |message: &str| MalformedReply(message.into());
         if self.body.len() > limits.max_body_bytes {
@@ -309,7 +222,6 @@ fn valid_media_type(value: &str) -> bool {
     token(kind) && token(subtype)
 }
 
-/// What a malformed header looked like.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MalformedHeader(pub String);
 
@@ -321,9 +233,6 @@ impl std::fmt::Display for MalformedHeader {
 
 impl std::error::Error for MalformedHeader {}
 
-/// Parse a status line (without its CRLF). For a `2x` this yields the
-/// mimetype; the caller then reads the three metadata lines and finishes with
-/// [`finish_success`].
 pub fn parse_status_line(line: &str) -> Result<(u8, Status, String), MalformedHeader> {
     let line = line.trim_end_matches(['\r', '\n']);
     let bad = || MalformedHeader(line.to_string());
@@ -340,8 +249,6 @@ pub fn parse_status_line(line: &str) -> Result<(u8, Status, String), MalformedHe
     ))
 }
 
-/// Assemble a [`SuccessHeader`] from the status line's parts and the three
-/// metadata lines that followed it. A blank line is `None`.
 pub fn finish_success(
     code: u8,
     mimetype: String,
@@ -429,8 +336,6 @@ mod tests {
 
     #[test]
     fn the_second_success_digit_is_a_udc_class() {
-        // The spec's own examples: 24 is the unclassed default, 27 is arts
-        // and entertainment.
         assert_eq!(UdcClass::from_code(24), Some(UdcClass::General));
         assert_eq!(UdcClass::from_code(27), Some(UdcClass::Arts));
         assert_eq!(UdcClass::from_code(20), Some(UdcClass::Science));
@@ -440,8 +345,6 @@ mod tests {
 
     #[test]
     fn a_success_header_assembles_with_blanks_as_none() {
-        // The vendored spec's own document is the fixture: author present,
-        // both dates present.
         let header = finish_success(
             20,
             "text/scroll".into(),
