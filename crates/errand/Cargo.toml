@@ -23,41 +23,65 @@ readme = "README.md"
 path = "src/lib.rs"
 
 [features]
-default = []
+default = ["transport"]
+transport = [
+    "dep:finger-protocol",
+    "dep:guppy-protocol",
+    "dep:misfin",
+    "dep:nex-protocol",
+    "dep:rustls",
+    "dep:tokio",
+    "dep:tokio-rustls",
+    "dep:tracing",
+    "dep:url",
+    "gemini-protocol/tls",
+    "gopher-protocol/client",
+    "scroll-protocol/tls",
+    "spartan-protocol/net",
+]
 serve = [
+    "transport",
     "gemini-protocol/server",
     "gopher-protocol/server",
     "finger-protocol/server",
 ]
 
 [dependencies]
-url = "2.5"
+url = { version = "2.5", optional = true }
 quick-xml = "0.42"
-tracing = "0.1"
+tracing = { version = "0.1", optional = true }
 
 [dependencies.guppy-protocol]
 workspace = true
+optional = true
 
 [dependencies.spartan-protocol]
 workspace = true
+default-features = false
 
 [dependencies.nex-protocol]
 workspace = true
+optional = true
 
 [dependencies.gopher-protocol]
 workspace = true
+default-features = false
 
 [dependencies.finger-protocol]
 workspace = true
+optional = true
 
 [dependencies.gemini-protocol]
 workspace = true
+default-features = false
 
 [dependencies.scroll-protocol]
 workspace = true
+default-features = false
 
 [dependencies.misfin]
 workspace = true
+optional = true
 default-features = false
 features = [
     "client",
@@ -66,6 +90,7 @@ features = [
 
 [dependencies.tokio]
 version = "1"
+optional = true
 default-features = false
 features = [
     "net",
@@ -75,6 +100,7 @@ features = [
 
 [dependencies.rustls]
 version = "0.23"
+optional = true
 default-features = false
 features = [
     "ring",
@@ -84,6 +110,7 @@ features = [
 
 [dependencies.tokio-rustls]
 version = "0.26"
+optional = true
 default-features = false
 features = [
     "ring",

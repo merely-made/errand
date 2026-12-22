@@ -33,6 +33,7 @@ path = "crates/guppy-protocol"
 
 [workspace.dependencies.spartan-protocol]
 version = "=0.1.1"
+default-features = false
 path = "crates/spartan-protocol"
 
 [workspace.dependencies.nex-protocol]
@@ -41,6 +42,7 @@ path = "crates/nex-protocol"
 
 [workspace.dependencies.gopher-protocol]
 version = "=0.2.0"
+default-features = false
 path = "crates/gopher-protocol"
 
 [workspace.dependencies.finger-protocol]
@@ -53,10 +55,12 @@ features = [
 
 [workspace.dependencies.gemini-protocol]
 version = "=0.1.7"
+default-features = false
 path = "crates/gemini-protocol"
 
 [workspace.dependencies.scroll-protocol]
 version = "=0.1.0"
+default-features = false
 path = "crates/scroll-protocol"
 
 [workspace.dependencies.misfin]

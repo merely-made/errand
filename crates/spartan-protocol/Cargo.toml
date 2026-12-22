@@ -11,8 +11,9 @@ keywords = ["spartan", "smolweb", "gemini", "protocol", "gemtext"]
 categories = ["network-programming"]
 
 [features]
-default = []
-cli = ["tokio/rt", "tokio/macros", "tokio/signal"]
+default = ["net"]
+net = ["dep:idna", "dep:log", "dep:percent-encoding", "dep:tokio", "dep:url"]
+cli = ["net", "tokio/rt", "tokio/macros", "tokio/signal"]
 
 [[bin]]
 name = "spartan"
@@ -20,11 +21,11 @@ path = "src/bin/spartan.rs"
 required-features = ["cli"]
 
 [dependencies]
-url = "2.5"
-percent-encoding = "2.3"
-idna = "1"
-tokio = { version = "1", default-features = false, features = ["macros", "net", "io-util", "rt", "time", "fs"] }
-log = "0.4"
+url = { version = "2.5", optional = true }
+percent-encoding = { version = "2.3", optional = true }
+idna = { version = "1", optional = true }
+tokio = { version = "1", default-features = false, features = ["macros", "net", "io-util", "rt", "time", "fs"], optional = true }
+log = { version = "0.4", optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", default-features = false, features = ["rt", "macros", "net", "io-util", "sync", "time", "test-util"] }

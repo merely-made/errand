@@ -1,12 +1,18 @@
 #![cfg_attr(doctest, doc = include_str!("../tests/doctests.md"))]
 pub const SPARTAN_PORT: u16 = 300;
 
+#[cfg(feature = "net")]
 mod client;
+#[cfg(feature = "net")]
 mod files;
+#[cfg(feature = "net")]
 mod server;
 
+#[cfg(feature = "net")]
 pub use client::{ClientError, FetchOptions, Response, fetch, submit};
+#[cfg(feature = "net")]
 pub use files::FileHandler;
+#[cfg(feature = "net")]
 pub use server::{Handler, Request, ServerConfig, SpartanResponse, serve};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
