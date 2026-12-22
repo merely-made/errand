@@ -7,7 +7,7 @@ mod connection;
 pub(crate) use connection::tofu_connect_inner;
 #[cfg(feature = "tls")]
 pub use connection::{
-    fetch, fetch_url, fetch_url_streaming, fetch_url_streaming_with_identity,
+    fetch, fetch_url, fetch_url_over, fetch_url_streaming, fetch_url_streaming_with_identity,
     fetch_url_streaming_with_options, fetch_url_with_identity, fetch_url_with_options,
     tofu_connect,
 };

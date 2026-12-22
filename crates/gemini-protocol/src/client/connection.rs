@@ -86,21 +86,41 @@ where
     F: FnMut(&ResponseHead, &[u8]),
 {
     tokio::time::timeout(options.timeout, async {
-        let max = options.max_request_bytes.min(MAX_REQUEST);
-        if url.as_str().len().saturating_add(2) > max {
-            return Err(ClientError::Protocol(format!(
-                "request exceeds {max} bytes"
-            )));
-        }
-        let host = url
-            .host_str()
-            .ok_or_else(|| ClientError::BadUrl("gemini URL has no host".into()))?;
-        let port = url.port().unwrap_or(DEFAULT_PORT);
+        let (host, port) = request_target(url, options)?;
         let mut stream = tofu_connect_inner(host, port, identity).await?;
         exchange_streaming_with_options(url, &mut stream, options, on_chunk).await
     })
     .await
     .map_err(|_| ClientError::Timeout)?
+}
+
+#[cfg(feature = "tls")]
+pub async fn fetch_url_over(
+    url: &Url,
+    tcp: TcpStream,
+    options: &FetchOptions,
+) -> Result<Response, ClientError> {
+    tokio::time::timeout(options.timeout, async {
+        let (host, port) = request_target(url, options)?;
+        let mut stream = tofu_handshake(host, port, tcp, None, required_store()?).await?;
+        exchange_streaming_with_options(url, &mut stream, options, |_, _| {}).await
+    })
+    .await
+    .map_err(|_| ClientError::Timeout)?
+}
+
+#[cfg(feature = "tls")]
+fn request_target<'a>(url: &'a Url, options: &FetchOptions) -> Result<(&'a str, u16), ClientError> {
+    let max = options.max_request_bytes.min(MAX_REQUEST);
+    if url.as_str().len().saturating_add(2) > max {
+        return Err(ClientError::Protocol(format!(
+            "request exceeds {max} bytes"
+        )));
+    }
+    let host = url
+        .host_str()
+        .ok_or_else(|| ClientError::BadUrl("gemini URL has no host".into()))?;
+    Ok((host, url.port().unwrap_or(DEFAULT_PORT)))
 }
 
 #[cfg(feature = "tls")]
@@ -117,18 +137,35 @@ pub(crate) async fn tofu_connect_inner(
     port: u16,
     identity: Option<ClientIdentity<'_>>,
 ) -> Result<tokio_rustls::client::TlsStream<TcpStream>, ClientError> {
+    let store = required_store()?;
+    let tcp = TcpStream::connect((host, port))
+        .await
+        .map_err(|e| ClientError::Connect(format!("tcp {host}:{port}: {e}")))?;
+    tofu_handshake(host, port, tcp, identity, store).await
+}
+
+#[cfg(feature = "tls")]
+fn required_store() -> Result<std::sync::Arc<dyn crate::TofuStore>, ClientError> {
+    use crate::tofu;
+
+    tofu::trust_store().ok_or_else(|| ClientError::Connect(tofu::NO_TRUST_STORE.into()))
+}
+
+#[cfg(feature = "tls")]
+async fn tofu_handshake(
+    host: &str,
+    port: u16,
+    tcp: TcpStream,
+    identity: Option<ClientIdentity<'_>>,
+    store: std::sync::Arc<dyn crate::TofuStore>,
+) -> Result<tokio_rustls::client::TlsStream<TcpStream>, ClientError> {
     use crate::{tls, tofu};
 
-    let store =
-        tofu::trust_store().ok_or_else(|| ClientError::Connect(tofu::NO_TRUST_STORE.into()))?;
     let target = tofu::target(host, port);
     let pinned = store.fingerprint(&target);
     let (connector, seen) =
         tls::pinning_connector(pinned, identity).map_err(ClientError::Connect)?;
 
-    let tcp = TcpStream::connect((host, port))
-        .await
-        .map_err(|e| ClientError::Connect(format!("tcp {host}:{port}: {e}")))?;
     let server_name = ServerName::try_from(host.to_string())
         .map_err(|e| ClientError::Connect(format!("server name {host}: {e}")))?;
     let stream = match connector.connect(server_name, tcp).await {
