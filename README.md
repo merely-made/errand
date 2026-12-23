@@ -1,35 +1,49 @@
 # Errand
 
-Small-web protocols and scheme-routed client/server integration, continuing the Smolweb repository.
+Experimental Rust implementations of small-web protocols and a scheme-routed
+client/server dispatcher (`errand`), promoted from Mere / Smolweb on
+2026-10-19 with source history, crate names, and licenses preserved. Each
+protocol crate keeps an independent wire codec and grammar so callers can use a
+single protocol without pulling in the rest.
 
-This repository preserves the implementation history promoted from Mere on 2026-10-19. Crates retain their names, APIs, licenses and selectable features.
+## Workspace
 
-Canonical migration: `mere/design_docs/archive_docs/2026-10-28/2026-10-19_family_promotion_plan.md` (archived 2026-10-28).
+| Crate | Path | Protocol / role |
+| --- | --- | --- |
+| `errand` | [`crates/errand`](crates/errand) | Scheme-routed multi-protocol client and server integration |
+| `gemini-protocol` | [`crates/gemini-protocol`](crates/gemini-protocol) | Gemini client/server wire framing and TLS helpers |
+| `gopher-protocol` | [`crates/gopher-protocol`](crates/gopher-protocol) | Gopher menu and resource protocol |
+| `spartan-protocol` | [`crates/spartan-protocol`](crates/spartan-protocol) | Spartan request/response protocol |
+| `scroll-protocol` | [`crates/scroll-protocol`](crates/scroll-protocol) | Scroll protocol and metadata headers |
+| `misfin` | [`crates/misfin`](crates/misfin) | Misfin federated messaging protocol (selectable TLS providers) |
+| `nex-protocol` | [`crates/nex-protocol`](crates/nex-protocol) | Nex plain-directory protocol |
+| `guppy-protocol` | [`crates/guppy-protocol`](crates/guppy-protocol) | Guppy UDP protocol |
+| `scorpion-protocol` | [`crates/scorpion-protocol`](crates/scorpion-protocol) | Scorpion protocol |
+| `kepler-protocol` | [`crates/kepler-protocol`](crates/kepler-protocol) | Kepler protocol |
+| `finger-protocol` | [`crates/finger-protocol`](crates/finger-protocol) | Finger query/response protocol |
+| `dict-protocol` | [`crates/dict-protocol`](crates/dict-protocol) | DICT (RFC 2229) dictionary client/protocol |
+| `fsp-protocol` | [`crates/fsp-protocol`](crates/fsp-protocol) | File Service Protocol (FSP) |
+| `text-protocol` | [`crates/text-protocol`](crates/text-protocol) | Plain-text protocol helpers |
 
-| Crate | Source |
-|---|---|
-| `dict-protocol` | [crates/dict-protocol](crates/dict-protocol) |
-| `errand` | [crates/errand](crates/errand) |
-| `finger-protocol` | [crates/finger-protocol](crates/finger-protocol) |
-| `fsp-protocol` | [crates/fsp-protocol](crates/fsp-protocol) |
-| `gemini-protocol` | [crates/gemini-protocol](crates/gemini-protocol) |
-| `gopher-protocol` | [crates/gopher-protocol](crates/gopher-protocol) |
-| `guppy-protocol` | [crates/guppy-protocol](crates/guppy-protocol) |
-| `kepler-protocol` | [crates/kepler-protocol](crates/kepler-protocol) |
-| `misfin` | [crates/misfin](crates/misfin) |
-| `nex-protocol` | [crates/nex-protocol](crates/nex-protocol) |
-| `scorpion-protocol` | [crates/scorpion-protocol](crates/scorpion-protocol) |
-| `scroll-protocol` | [crates/scroll-protocol](crates/scroll-protocol) |
-| `spartan-protocol` | [crates/spartan-protocol](crates/spartan-protocol) |
-| `text-protocol` | [crates/text-protocol](crates/text-protocol) |
+Design notes and source-split plans live in
+[`design_docs/DOC_README.md`](design_docs/DOC_README.md).
 
-Run `cargo test --workspace` for default library coverage. Optional network, GPU, external model and host acceptance have separate gates. No registry release is implied by this source promotion.
+## Build and check
 
-The protocol crates retain their MIT licenses and stewardship offers to protocol authors. Errand retains MPL-2.0; see `crates/errand/LICENSE`. Protocol wire behavior and grammars remain independently consumable.
+```sh
+cargo test --workspace
+```
 
-## Local checks
+Builds on stable Rust (`rust-toolchain.toml`, MSRV 1.97.1). `Cargo.lock` is
+untracked (`house resolved show <commit>`); enable commit hooks with
+`prek install` and run `prek run --all-files`.
 
-Enable the commit checks with `prek install --allow-missing-config`; run
-`prek run --all-files` alongside the existing local gates. Check definitions
-live in `.pre-commit-config.yaml`, with source-size exclusions and exceptions
-in `line-ceiling.toml`. Shared house style and rollout: `mere/design_docs/mere_docs/implementation_strategy/2026-10-30_house_style_plan.md`.
+## License
+
+Individual protocol crates retain their MIT licenses (with crates.io name
+stewardship offered to the respective protocol authors); `errand` is licensed
+under MPL-2.0 ([`crates/errand/LICENSE`](crates/errand/LICENSE)).
+
+---
+
+*This readme is periodically refreshed with an automated workflow. I edit as needed but take it with a grain of salt!*
