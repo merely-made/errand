@@ -285,11 +285,80 @@ fn atom_xhtml_summary_without_elements_is_decoded() {
 }
 
 #[test]
-fn atom_xhtml_body_keeps_an_entity_xml_does_not_define() {
-    for body in ["<div>A&nbsp;B</div>", "A&nbsp;B"] {
+fn atom_xhtml_body_keeps_its_markup_and_unknown_names() {
+    for (body, content) in [
+        ("<div>A&nbsp;B</div>", "<div>A&nbsp;B</div>"),
+        ("A&nbsp;B", "A\u{a0}B"),
+        ("A&unknown;B", "A&unknown;B"),
+    ] {
         let xml = atom_entry(&format!(r#"<content type="xhtml">{body}</content>"#));
         let entry = &parse(&xml).unwrap().entries[0];
-        assert_eq!(entry.content.as_deref(), Some(body));
+        assert_eq!(entry.content.as_deref(), Some(content));
+    }
+}
+
+#[test]
+fn names_only_html_defines_are_decoded_everywhere() {
+    let xml = r#"<rss version="2.0"><channel>
+      <title>Caf&eacute; log</title>
+      <item>
+        <title><![CDATA[Fish &amp; chips &mdash; caf&eacute;]]></title>
+        <description>One&nbsp;two &hellip; &lt;b&gt;three&lt;/b&gt;&amp;hellip;</description>
+        <enclosure url="https://example.test/caf&eacute;.mp3" type="audio/mpeg" length="1"/>
+      </item>
+    </channel></rss>"#;
+    let feed = parse(xml).unwrap();
+    assert_eq!(feed.title.as_deref(), Some("Caf\u{e9} log"));
+    let entry = &feed.entries[0];
+    assert_eq!(
+        entry.title.as_deref(),
+        Some("Fish & chips \u{2014} caf\u{e9}")
+    );
+    assert_eq!(
+        entry.summary.as_deref(),
+        Some("One two \u{2026} three\u{2026}")
+    );
+    assert_eq!(
+        entry.enclosures[0].url,
+        "https://example.test/caf\u{e9}.mp3"
+    );
+}
+
+#[test]
+fn a_name_nobody_defines_still_refuses_the_feed() {
+    assert!(parse("<rss><channel><title>A &unknown; B</title></channel></rss>").is_err());
+}
+
+#[test]
+fn rss_titles_outside_cdata_are_decoded_once() {
+    let feed = parse("<rss><channel><title>Write &amp;amp; for &amp;</title></channel></rss>");
+    assert_eq!(feed.unwrap().title.as_deref(), Some("Write &amp; for &"));
+}
+
+#[test]
+fn atom_titles_are_read_by_their_type() {
+    for (title, shown) in [
+        (
+            r#"<title type="html">Fish &amp;amp; &lt;b&gt;caf&amp;eacute;&lt;/b&gt;</title>"#,
+            "Fish & caf\u{e9}",
+        ),
+        (
+            r#"<title type="html"><![CDATA[Fish &amp; <b>caf&eacute;</b>]]></title>"#,
+            "Fish & caf\u{e9}",
+        ),
+        (
+            "<title>Write &amp;amp; for &amp; if 1 &lt; 2</title>",
+            "Write &amp; for & if 1 < 2",
+        ),
+        (
+            r#"<title type="text"><![CDATA[Write &amp; for &]]></title>"#,
+            "Write &amp; for &",
+        ),
+    ] {
+        let entry = &parse(&atom_entry(title)).unwrap().entries[0];
+        assert_eq!(entry.title.as_deref(), Some(shown), "{title}");
+        let feed = parse(&format!("<feed>{title}</feed>")).unwrap();
+        assert_eq!(feed.title.as_deref(), Some(shown), "{title}");
     }
 }
 

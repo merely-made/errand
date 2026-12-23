@@ -1,6 +1,7 @@
+use html_escape::{NAMED_ENTITIES, decode_html_entities};
 use quick_xml::Reader;
-use quick_xml::escape::unescape;
 use quick_xml::XmlVersion;
+use quick_xml::escape::unescape_with;
 use quick_xml::events::Event;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -91,7 +92,12 @@ pub fn parse(body: &str) -> Result<Feed, FeedError> {
                 state.inspect_element(&qualified, &local, element_attributes(&e));
             }
             Ok(event @ (Event::Text(_) | Event::GeneralRef(_) | Event::CData(_))) => {
-                state.append_text(&event_text(&event)?);
+                let text = event_text(&event)?;
+                if matches!(event, Event::CData(_)) && state.in_rss_title() {
+                    state.append_text(&decode_html_entities(&text));
+                } else {
+                    state.append_text(&text);
+                }
             }
             Ok(Event::End(e)) => {
                 let qualified = qualified_name(e.name().as_ref());
@@ -120,11 +126,12 @@ fn event_text(event: &Event) -> Result<String, FeedError> {
     match event {
         Event::Text(text) => {
             let raw: &str = text.as_ref();
-            Ok(unescape(raw).map_err(err)?.into_owned())
+            Ok(unescape_with(raw, html_name).map_err(err)?.into_owned())
         }
         Event::GeneralRef(reference) => {
             let name: &str = reference.as_ref();
-            Ok(unescape(&format!("&{name};")).map_err(err)?.into_owned())
+            let raw = format!("&{name};");
+            Ok(unescape_with(&raw, html_name).map_err(err)?.into_owned())
         }
         Event::CData(data) => {
             let raw: &str = data.as_ref();
@@ -132,6 +139,13 @@ fn event_text(event: &Event) -> Result<String, FeedError> {
         }
         _ => Ok(String::new()),
     }
+}
+
+fn html_name(name: &str) -> Option<&'static str> {
+    let index = NAMED_ENTITIES
+        .binary_search_by(|(known, _)| (*known).cmp(name.as_bytes()))
+        .ok()?;
+    Some(NAMED_ENTITIES[index].1)
 }
 
 fn text_without_elements(inner: &str) -> Option<String> {
@@ -147,7 +161,7 @@ fn text_without_elements(inner: &str) -> Option<String> {
 }
 
 pub fn strip_html_tags(input: &str) -> String {
-    collapse_whitespace(&decode_references(&without_tags(input)))
+    collapse_whitespace(&decode_html_entities(&without_tags(input)))
 }
 
 fn without_tags(input: &str) -> String {
@@ -161,31 +175,6 @@ fn without_tags(input: &str) -> String {
             _ => {}
         }
     }
-    out
-}
-
-fn decode_references(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find('&') {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 1..];
-        let end = after
-            .find([';', '&'])
-            .filter(|&end| after[end..].starts_with(';'));
-        let decoded = end.and_then(|end| {
-            let reference = &rest[start..start + end + 2];
-            Some((unescape(reference).ok()?, &after[end + 1..]))
-        });
-        if let Some((decoded, following)) = decoded {
-            out.push_str(&decoded);
-            rest = following;
-        } else {
-            out.push('&');
-            rest = after;
-        }
-    }
-    out.push_str(rest);
     out
 }
 
@@ -221,6 +210,14 @@ impl State {
         self.path.iter().any(|p| p == "item" || p == "entry")
     }
 
+    fn in_atom(&self) -> bool {
+        self.path.first().is_some_and(|root| root == "feed")
+    }
+
+    fn in_rss_title(&self) -> bool {
+        !self.in_atom() && self.path.last().is_some_and(|name| name == "title")
+    }
+
     fn start_element(&mut self, name: String) {
         self.pending_text.clear();
         if name == "item" || name == "entry" {
@@ -231,8 +228,8 @@ impl State {
     }
 
     fn is_atom_text(&self, name: &str, attributes: &[(String, String)]) -> bool {
-        matches!(name, "content" | "summary" | "subtitle")
-            && self.path.first().is_some_and(|root| root == "feed")
+        matches!(name, "content" | "summary" | "subtitle" | "title")
+            && self.in_atom()
             && attributes
                 .iter()
                 .find(|(key, _)| key == "type")
@@ -377,6 +374,7 @@ impl State {
     fn end_element(&mut self, qualified: &str, name: &str) {
         let text = std::mem::take(&mut self.pending_text);
         let trimmed = text.trim();
+        let html_title = self.in_atom() && !self.literal;
         let parent = self.path.iter().rev().nth(1).map(String::as_str);
 
         if !trimmed.is_empty() {
@@ -389,7 +387,7 @@ impl State {
                     }
                     "title" => {
                         if entry.title.is_none() {
-                            entry.title = Some(trimmed.to_string());
+                            entry.title = Some(title_text(trimmed, html_title));
                         }
                     }
                     "link" => {
@@ -437,7 +435,7 @@ impl State {
                         if matches!(parent, Some("channel") | Some("feed"))
                             && self.feed.title.is_none()
                         {
-                            self.feed.title = Some(trimmed.to_string());
+                            self.feed.title = Some(title_text(trimmed, html_title));
                         }
                     }
                     "subtitle" | "description" => {
@@ -490,6 +488,14 @@ impl State {
     }
 }
 
+fn title_text(title: &str, html: bool) -> String {
+    if html {
+        strip_html_tags(title)
+    } else {
+        title.to_string()
+    }
+}
+
 fn shown_text(body: &str, literal: bool) -> String {
     if literal {
         collapse_whitespace(&without_tags(body))
@@ -522,7 +528,7 @@ fn element_attributes(element: &quick_xml::events::BytesStart<'_>) -> Vec<(Strin
         .filter_map(|attribute| {
             let key = attribute.key.local_name().as_ref().to_string();
             let value = attribute
-                .normalized_value(XmlVersion::Implicit1_0)
+                .normalized_value_with(XmlVersion::Implicit1_0, 1, html_name)
                 .ok()?
                 .into_owned();
             (!value.is_empty()).then_some((key, value))

@@ -48,6 +48,7 @@ serve = [
 
 [dependencies]
 url = { version = "2.5", optional = true }
+html-escape = "0.3"
 quick-xml = "0.42"
 tracing = { version = "0.1", optional = true }
 
