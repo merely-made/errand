@@ -192,3 +192,103 @@ fn truncated_feed_errors() {
 fn strip_html_tags_collapses_whitespace() {
     assert_eq!(strip_html_tags("<p>a   <b>b</b></p>"), "a b");
 }
+
+fn atom_entry(body: &str) -> String {
+    format!(
+        r#"<feed xmlns="http://www.w3.org/2005/Atom"><title>Log</title><entry><id>urn:post:3</id>{body}<updated>2026-02-01T00:00:00Z</updated></entry></feed>"#
+    )
+}
+
+#[test]
+fn atom_xhtml_content_keeps_its_markup() {
+    let xml = atom_entry(
+        r#"<title>Post</title>
+           <content type="xhtml">
+             <div xmlns="http://www.w3.org/1999/xhtml"><p>Some <b>text</b>.</p></div>
+           </content>"#,
+    );
+    let feed = parse(&xml).unwrap();
+    let entry = &feed.entries[0];
+    assert_eq!(
+        entry.content.as_deref(),
+        Some(r#"<div xmlns="http://www.w3.org/1999/xhtml"><p>Some <b>text</b>.</p></div>"#)
+    );
+    assert_eq!(entry.summary.as_deref(), Some("Some text."));
+    assert_eq!(entry.title.as_deref(), Some("Post"));
+    assert_eq!(entry.updated.as_deref(), Some("2026-02-01T00:00:00Z"));
+    assert_eq!(feed.html_stripped, 1);
+}
+
+#[test]
+fn atom_xhtml_summary_is_stripped_and_counted() {
+    let xml = atom_entry(
+        r#"<summary type="xhtml"><div><p>A <i>short</i> note.</p></div></summary>
+           <summary>A later summary.</summary>"#,
+    );
+    let feed = parse(&xml).unwrap();
+    assert_eq!(feed.entries[0].summary.as_deref(), Some("A short note."));
+    assert_eq!(feed.entries[0].content, None);
+    assert_eq!(feed.html_stripped, 1);
+}
+
+#[test]
+fn atom_xhtml_body_does_not_supply_entry_fields() {
+    let xml = atom_entry(
+        r#"<content type="xhtml"><div><title>Inner</title><summary>Aside</summary></div></content>
+           <title>Outer</title>"#,
+    );
+    let entry = &parse(&xml).unwrap().entries[0];
+    assert_eq!(entry.title.as_deref(), Some("Outer"));
+    assert_eq!(
+        entry.content.as_deref(),
+        Some("<div><title>Inner</title><summary>Aside</summary></div>")
+    );
+    assert_eq!(entry.summary.as_deref(), Some("InnerAside"));
+}
+
+#[test]
+fn truncated_xhtml_body_errors() {
+    assert!(parse(r#"<feed><entry><content type="xhtml"><div><p>cut"#).is_err());
+    assert!(parse(r#"<feed><entry><summary type="xhtml"><div></div>"#).is_err());
+}
+
+#[test]
+fn atom_xhtml_content_without_elements_is_decoded() {
+    for (body, content, summary) in [
+        (
+            "<![CDATA[<p>Hello <b>world</b></p>]]>",
+            "<p>Hello <b>world</b></p>",
+            "Hello world",
+        ),
+        ("&lt;p&gt;Hello&lt;/p&gt;", "<p>Hello</p>", "Hello"),
+        ("Fish &amp; chips", "Fish & chips", "Fish & chips"),
+    ] {
+        let xml = atom_entry(&format!(r#"<content type="xhtml">{body}</content>"#));
+        let entry = &parse(&xml).unwrap().entries[0];
+        assert_eq!(entry.content.as_deref(), Some(content));
+        assert_eq!(entry.summary.as_deref(), Some(summary));
+    }
+}
+
+#[test]
+fn atom_xhtml_summary_without_elements_is_decoded() {
+    for (body, summary) in [
+        ("<![CDATA[A <i>short</i> note.]]>", "A short note."),
+        ("Fish &amp; chips", "Fish & chips"),
+    ] {
+        let xml = atom_entry(&format!(
+            r#"<summary type="xhtml">{body}</summary><content>Longer.</content>"#
+        ));
+        let entry = &parse(&xml).unwrap().entries[0];
+        assert_eq!(entry.summary.as_deref(), Some(summary));
+    }
+}
+
+#[test]
+fn atom_xhtml_body_keeps_an_entity_xml_does_not_define() {
+    for body in ["<div>A&nbsp;B</div>", "A&nbsp;B"] {
+        let xml = atom_entry(&format!(r#"<content type="xhtml">{body}</content>"#));
+        let entry = &parse(&xml).unwrap().entries[0];
+        assert_eq!(entry.content.as_deref(), Some(body));
+    }
+}

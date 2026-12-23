@@ -74,27 +74,23 @@ pub fn parse(body: &str) -> Result<Feed, FeedError> {
             Ok(Event::Start(e)) => {
                 let qualified = qualified_name(e.name().as_ref());
                 let local = local_name(e.name().as_ref());
-                state.start_element(local.clone());
-                state.inspect_element(&qualified, &local, element_attributes(&e));
+                let attributes = element_attributes(&e);
+                if state.takes_xhtml_body(&local, &attributes) {
+                    let inner = reader.read_text(e.name()).map_err(err)?.into_inner();
+                    let text = text_without_elements(&inner);
+                    state.set_xhtml_body(&local, text.as_deref().unwrap_or(&inner).trim());
+                } else {
+                    state.start_element(local.clone());
+                    state.inspect_element(&qualified, &local, attributes);
+                }
             }
             Ok(Event::Empty(e)) => {
                 let qualified = qualified_name(e.name().as_ref());
                 let local = local_name(e.name().as_ref());
                 state.inspect_element(&qualified, &local, element_attributes(&e));
             }
-            Ok(Event::Text(t)) => {
-                let raw: &str = t.as_ref();
-                let unescaped = unescape(raw).map_err(err)?.into_owned();
-                state.append_text(&unescaped);
-            }
-            Ok(Event::GeneralRef(r)) => {
-                let name: &str = r.as_ref();
-                let unescaped = unescape(&format!("&{name};")).map_err(err)?.into_owned();
-                state.append_text(&unescaped);
-            }
-            Ok(Event::CData(c)) => {
-                let raw: &str = c.as_ref();
-                state.append_text(raw);
+            Ok(event @ (Event::Text(_) | Event::GeneralRef(_) | Event::CData(_))) => {
+                state.append_text(&event_text(&event)?);
             }
             Ok(Event::End(e)) => {
                 let qualified = qualified_name(e.name().as_ref());
@@ -117,6 +113,36 @@ pub fn parse(body: &str) -> Result<Feed, FeedError> {
     }
 
     Ok(state.feed)
+}
+
+fn event_text(event: &Event) -> Result<String, FeedError> {
+    match event {
+        Event::Text(text) => {
+            let raw: &str = text.as_ref();
+            Ok(unescape(raw).map_err(err)?.into_owned())
+        }
+        Event::GeneralRef(reference) => {
+            let name: &str = reference.as_ref();
+            Ok(unescape(&format!("&{name};")).map_err(err)?.into_owned())
+        }
+        Event::CData(data) => {
+            let raw: &str = data.as_ref();
+            Ok(raw.to_string())
+        }
+        _ => Ok(String::new()),
+    }
+}
+
+fn text_without_elements(inner: &str) -> Option<String> {
+    let mut reader = Reader::from_str(inner);
+    let mut text = String::new();
+    loop {
+        match reader.read_event().ok()? {
+            Event::Start(_) | Event::Empty(_) => return None,
+            Event::Eof => return Some(text),
+            event => text.push_str(&event_text(&event).ok()?),
+        }
+    }
 }
 
 pub fn strip_html_tags(input: &str) -> String {
@@ -165,6 +191,28 @@ impl State {
             self.current_entry = Some(FeedEntry::default());
         }
         self.path.push(name);
+    }
+
+    fn takes_xhtml_body(&self, name: &str, attributes: &[(String, String)]) -> bool {
+        matches!(name, "content" | "summary")
+            && self.path.last().is_some_and(|parent| parent == "entry")
+            && attributes
+                .iter()
+                .any(|(key, value)| key == "type" && value == "xhtml")
+    }
+
+    fn set_xhtml_body(&mut self, name: &str, inner: &str) {
+        let Some(entry) = &mut self.current_entry else {
+            return;
+        };
+        if inner.is_empty() {
+            return;
+        }
+        if name == "summary" {
+            set_summary(entry, &mut self.feed.html_stripped, inner);
+        } else if entry.content.is_none() {
+            entry.content = Some(inner.to_string());
+        }
     }
 
     fn set_link(&mut self, href: String) {
@@ -311,13 +359,7 @@ impl State {
                         }
                     }
                     "description" | "summary" => {
-                        if entry.summary.is_none() {
-                            let had_tags = trimmed.contains('<');
-                            entry.summary = Some(strip_html_tags(trimmed));
-                            if had_tags {
-                                self.feed.html_stripped += 1;
-                            }
-                        }
+                        set_summary(entry, &mut self.feed.html_stripped, trimmed);
                     }
                     "duration" if qualified == "itunes:duration" => {
                         if entry.duration.is_none() {
@@ -382,6 +424,15 @@ impl State {
 
     fn append_text(&mut self, text: &str) {
         self.pending_text.push_str(text);
+    }
+}
+
+fn set_summary(entry: &mut FeedEntry, html_stripped: &mut usize, text: &str) {
+    if entry.summary.is_none() {
+        entry.summary = Some(strip_html_tags(text));
+        if text.contains('<') {
+            *html_stripped += 1;
+        }
     }
 }
 
