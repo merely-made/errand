@@ -28,25 +28,25 @@ authors = [
 ]
 
 [workspace.dependencies.guppy-protocol]
-version = "=0.1.1"
+version = ">=0.1.1"
 path = "crates/guppy-protocol"
 
 [workspace.dependencies.spartan-protocol]
-version = "=0.1.1"
+version = ">=0.1.1"
 default-features = false
 path = "crates/spartan-protocol"
 
 [workspace.dependencies.nex-protocol]
-version = "=0.1.1"
+version = ">=0.1.1"
 path = "crates/nex-protocol"
 
 [workspace.dependencies.gopher-protocol]
-version = "=0.2.0"
+version = ">=0.2.0"
 default-features = false
 path = "crates/gopher-protocol"
 
 [workspace.dependencies.finger-protocol]
-version = "=0.1.1"
+version = ">=0.1.1"
 default-features = false
 path = "crates/finger-protocol"
 features = [
@@ -54,12 +54,12 @@ features = [
 ]
 
 [workspace.dependencies.gemini-protocol]
-version = "=0.1.7"
+version = ">=0.1.7"
 default-features = false
 path = "crates/gemini-protocol"
 
 [workspace.dependencies.scroll-protocol]
-version = "=0.1.0"
+version = ">=0.1.0"
 default-features = false
 path = "crates/scroll-protocol"
 
