@@ -292,3 +292,90 @@ fn atom_xhtml_body_keeps_an_entity_xml_does_not_define() {
         assert_eq!(entry.content.as_deref(), Some(body));
     }
 }
+
+#[test]
+fn html_summaries_decode_their_character_references() {
+    let rss = |body: &str| {
+        let xml = format!(
+            r#"<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Log</title><item>{body}</item></channel></rss>"#
+        );
+        parse(&xml).unwrap().entries.remove(0)
+    };
+    let described = rss("<description>&lt;p&gt;Fish &amp;amp; chips&lt;/p&gt;</description>");
+    assert_eq!(described.summary.as_deref(), Some("Fish & chips"));
+
+    let encoded = rss(
+        "<content:encoded><![CDATA[<p>1 &lt; 2 &amp; it&#8217;s &#x201C;so&#x201D;</p>]]></content:encoded>",
+    );
+    assert_eq!(
+        encoded.content.as_deref(),
+        Some("<p>1 &lt; 2 &amp; it&#8217;s &#x201C;so&#x201D;</p>")
+    );
+    assert_eq!(
+        encoded.summary.as_deref(),
+        Some("1 < 2 & it\u{2019}s \u{201c}so\u{201d}")
+    );
+
+    for (body, summary) in [
+        (
+            r#"<summary type="html">&lt;b&gt;Fish&lt;/b&gt; &amp;amp; chips</summary>"#,
+            "Fish & chips",
+        ),
+        (
+            r#"<summary type="xhtml"><div>Fish &amp; <b>chips</b></div></summary>"#,
+            "Fish & chips",
+        ),
+        (
+            r#"<content type="html">&lt;p&gt;Fish &amp;amp; chips&lt;/p&gt;</content>"#,
+            "Fish & chips",
+        ),
+    ] {
+        let entry = &parse(&atom_entry(body)).unwrap().entries[0];
+        assert_eq!(entry.summary.as_deref(), Some(summary), "{body}");
+    }
+}
+
+#[test]
+fn atom_plain_text_keeps_what_looks_like_a_reference() {
+    for body in [
+        "<summary>Write &amp;amp; for &amp;</summary>",
+        r#"<summary type="text">Write &amp;amp; for &amp;</summary>"#,
+        "<content>Write &amp;amp; for &amp;</content>",
+    ] {
+        let entry = &parse(&atom_entry(body)).unwrap().entries[0];
+        assert_eq!(
+            entry.summary.as_deref(),
+            Some("Write &amp; for &"),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn strip_html_tags_leaves_what_is_not_a_known_reference() {
+    for text in ["R&D", "a & b; c", "&unknown; x", "&", "&#xD800;"] {
+        assert_eq!(strip_html_tags(text), text);
+    }
+}
+
+#[test]
+fn atom_xhtml_titles_keep_their_text() {
+    let xml = r#"<feed xmlns="http://www.w3.org/2005/Atom">
+      <title type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">Fish &amp; <em>chips</em></div></title>
+      <subtitle type="xhtml"><div>A <b>daily</b> log</div></subtitle>
+      <entry>
+        <id>urn:post:4</id>
+        <title type="xhtml"><div>Less: <em> &lt; </em> more</div></title>
+        <title>A later title</title>
+      </entry>
+      <entry><id>urn:post:5</id><title type="xhtml">No <![CDATA[element]]></title></entry>
+      <entry><id>urn:post:6</id><title type="xhtml"><div/></title><title>Kept</title></entry>
+    </feed>"#;
+    let feed = parse(xml).unwrap();
+    assert_eq!(feed.title.as_deref(), Some("Fish & chips"));
+    assert_eq!(feed.subtitle.as_deref(), Some("A daily log"));
+    assert_eq!(feed.entries[0].title.as_deref(), Some("Less: < more"));
+    assert_eq!(feed.entries[1].title.as_deref(), Some("No element"));
+    assert_eq!(feed.entries[2].title.as_deref(), Some("Kept"));
+    assert_eq!(feed.html_stripped, 0);
+}

@@ -81,6 +81,7 @@ pub fn parse(body: &str) -> Result<Feed, FeedError> {
                     state.set_xhtml_body(&local, text.as_deref().unwrap_or(&inner).trim());
                 } else {
                     state.start_element(local.clone());
+                    state.literal = state.is_atom_text(&local, &attributes);
                     state.inspect_element(&qualified, &local, attributes);
                 }
             }
@@ -146,6 +147,10 @@ fn text_without_elements(inner: &str) -> Option<String> {
 }
 
 pub fn strip_html_tags(input: &str) -> String {
+    collapse_whitespace(&decode_references(&without_tags(input)))
+}
+
+fn without_tags(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut in_tag = false;
     for ch in input.chars() {
@@ -156,9 +161,38 @@ pub fn strip_html_tags(input: &str) -> String {
             _ => {}
         }
     }
-    let mut collapsed = String::with_capacity(out.len());
+    out
+}
+
+fn decode_references(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('&') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let end = after
+            .find([';', '&'])
+            .filter(|&end| after[end..].starts_with(';'));
+        let decoded = end.and_then(|end| {
+            let reference = &rest[start..start + end + 2];
+            Some((unescape(reference).ok()?, &after[end + 1..]))
+        });
+        if let Some((decoded, following)) = decoded {
+            out.push_str(&decoded);
+            rest = following;
+        } else {
+            out.push('&');
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn collapse_whitespace(text: &str) -> String {
+    let mut collapsed = String::with_capacity(text.len());
     let mut prev_ws = false;
-    for ch in out.chars() {
+    for ch in text.chars() {
         if ch.is_whitespace() {
             if !prev_ws {
                 collapsed.push(' ');
@@ -176,6 +210,8 @@ pub fn strip_html_tags(input: &str) -> String {
 struct State {
     path: Vec<String>,
     pending_text: String,
+    literal: bool,
+    literal_content: bool,
     current_entry: Option<FeedEntry>,
     feed: Feed,
 }
@@ -189,19 +225,45 @@ impl State {
         self.pending_text.clear();
         if name == "item" || name == "entry" {
             self.current_entry = Some(FeedEntry::default());
+            self.literal_content = false;
         }
         self.path.push(name);
     }
 
+    fn is_atom_text(&self, name: &str, attributes: &[(String, String)]) -> bool {
+        matches!(name, "content" | "summary" | "subtitle")
+            && self.path.first().is_some_and(|root| root == "feed")
+            && attributes
+                .iter()
+                .find(|(key, _)| key == "type")
+                .is_none_or(|(_, value)| matches!(value.as_str(), "text" | "text/plain"))
+    }
+
     fn takes_xhtml_body(&self, name: &str, attributes: &[(String, String)]) -> bool {
-        matches!(name, "content" | "summary")
-            && self.path.last().is_some_and(|parent| parent == "entry")
+        let taken = match self.path.last().map(String::as_str) {
+            Some("entry") => matches!(name, "content" | "summary" | "title"),
+            Some("feed") => matches!(name, "title" | "subtitle"),
+            _ => false,
+        };
+        taken
             && attributes
                 .iter()
                 .any(|(key, value)| key == "type" && value == "xhtml")
     }
 
     fn set_xhtml_body(&mut self, name: &str, inner: &str) {
+        if matches!(name, "title" | "subtitle") {
+            let text = strip_html_tags(inner);
+            let slot = match &mut self.current_entry {
+                Some(entry) => &mut entry.title,
+                None if name == "title" => &mut self.feed.title,
+                None => &mut self.feed.subtitle,
+            };
+            if slot.is_none() && !text.is_empty() {
+                *slot = Some(text);
+            }
+            return;
+        }
         let Some(entry) = &mut self.current_entry else {
             return;
         };
@@ -209,7 +271,7 @@ impl State {
             return;
         }
         if name == "summary" {
-            set_summary(entry, &mut self.feed.html_stripped, inner);
+            set_summary(entry, &mut self.feed.html_stripped, inner, false);
         } else if entry.content.is_none() {
             entry.content = Some(inner.to_string());
         }
@@ -356,10 +418,11 @@ impl State {
                     "content" => {
                         if entry.content.is_none() {
                             entry.content = Some(trimmed.to_string());
+                            self.literal_content = self.literal;
                         }
                     }
                     "description" | "summary" => {
-                        set_summary(entry, &mut self.feed.html_stripped, trimmed);
+                        set_summary(entry, &mut self.feed.html_stripped, trimmed, self.literal);
                     }
                     "duration" if qualified == "itunes:duration" => {
                         if entry.duration.is_none() {
@@ -381,7 +444,7 @@ impl State {
                         if matches!(parent, Some("channel") | Some("feed"))
                             && self.feed.subtitle.is_none()
                         {
-                            self.feed.subtitle = Some(strip_html_tags(trimmed));
+                            self.feed.subtitle = Some(shown_text(trimmed, self.literal));
                         }
                     }
                     "link" => {
@@ -407,7 +470,7 @@ impl State {
                         if content.contains('<') {
                             self.feed.html_stripped += 1;
                         }
-                        entry.summary = Some(strip_html_tags(content));
+                        entry.summary = Some(shown_text(content, self.literal_content));
                     }
                 }
                 if entry.title.is_some()
@@ -427,9 +490,17 @@ impl State {
     }
 }
 
-fn set_summary(entry: &mut FeedEntry, html_stripped: &mut usize, text: &str) {
+fn shown_text(body: &str, literal: bool) -> String {
+    if literal {
+        collapse_whitespace(&without_tags(body))
+    } else {
+        strip_html_tags(body)
+    }
+}
+
+fn set_summary(entry: &mut FeedEntry, html_stripped: &mut usize, text: &str, literal: bool) {
     if entry.summary.is_none() {
-        entry.summary = Some(strip_html_tags(text));
+        entry.summary = Some(shown_text(text, literal));
         if text.contains('<') {
             *html_stripped += 1;
         }
