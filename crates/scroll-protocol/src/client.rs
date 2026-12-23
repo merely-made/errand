@@ -1,3 +1,8 @@
+#[cfg(feature = "tls")]
+use std::sync::Arc;
+
+#[cfg(feature = "tls")]
+use gemini_protocol::TofuStore;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 #[cfg(feature = "tls")]
@@ -91,6 +96,19 @@ pub async fn fetch_with_options(
     metadata: bool,
     options: &FetchOptions,
 ) -> Result<Response, ClientError> {
+    fetch_with_trust(url, languages, metadata, options, None).await
+}
+
+/// Fetches against `trust` instead of the store
+/// `gemini_protocol::set_trust_store` installed. `None` uses the installed one.
+#[cfg(feature = "tls")]
+pub async fn fetch_with_trust(
+    url: &str,
+    languages: &[&str],
+    metadata: bool,
+    options: &FetchOptions,
+    trust: Option<Arc<dyn TofuStore>>,
+) -> Result<Response, ClientError> {
     tokio::time::timeout(options.timeout, async {
         if request_size(url, languages, metadata) > options.max_request_bytes {
             return Err(ClientError::Protocol(
@@ -109,7 +127,7 @@ pub async fn fetch_with_options(
             .ok_or_else(|| ClientError::BadUrl("scroll URL has no host".into()))?;
         let port = parsed.port().unwrap_or(DEFAULT_PORT);
 
-        let mut stream = gemini_protocol::tofu_connect(host, port).await?;
+        let mut stream = gemini_protocol::tofu_connect_with_trust(host, port, trust).await?;
         exchange_with_options(url, languages, metadata, &mut stream, options).await
     })
     .await

@@ -68,6 +68,8 @@ Two schemes write rather than fetch, so they are direct calls, not part of
 - `misfin_send(...)` with `ClientIdentity` and `MISFIN_PORT` — Misfin mail send.
 - `misfin_send_with_options(..., &MisfinSendOptions)` — explicit mail send with
   caller-selected step and whole-send budgets.
+- `fetch_url_with_trust(url, identity, options, store)` — a fetch that brings its
+  own pin store.
 - `set_trust_store`, `TofuStore`, `InMemoryTofu`, `PermissiveTofu` — TOFU trust
   policy (see below).
 - `Scheme` — the routable scheme enum, with `Scheme::parse(&str)` and
@@ -154,6 +156,12 @@ until then every gemini, titan and scroll request fails with an error naming
 `set_trust_store`, before any connection is opened. Nothing is trusted by
 default. `PermissiveTofu` (accept-any) is still there for an embedder that
 installs it by name.
+
+`set_trust_store` fills one slot for the whole process, and the last call wins.
+A library sharing a process with its host, or a host with several profiles,
+passes a store to `fetch_url_with_trust` instead; that call neither reads nor
+changes the installed one. `trust_store` returns the installed one, for a
+library that should honour its host's choice.
 
 ## Install
 

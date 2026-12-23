@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use tokio::io::AsyncWriteExt;
 use url::Url;
 
@@ -5,6 +7,7 @@ use crate::client::{
     ClientError, ClientIdentity, FetchOptions, Response, read_response_streaming,
     tofu_connect_inner,
 };
+use crate::tofu::TofuStore;
 
 pub const DEFAULT_PORT: u16 = 1965;
 
@@ -93,6 +96,20 @@ pub async fn upload_with_fetch_options(
     identity: Option<ClientIdentity<'_>>,
     options: &FetchOptions,
 ) -> Result<Response, ClientError> {
+    upload_with_trust(url, body, mime, token, identity, options, None).await
+}
+
+/// Uploads against `trust` instead of the store `set_trust_store` installed.
+/// `None` uses the installed one.
+pub async fn upload_with_trust(
+    url: &Url,
+    body: &[u8],
+    mime: &str,
+    token: Option<&str>,
+    identity: Option<ClientIdentity<'_>>,
+    options: &FetchOptions,
+    trust: Option<Arc<dyn TofuStore>>,
+) -> Result<Response, ClientError> {
     tokio::time::timeout(options.timeout, async {
         validate_request(
             url,
@@ -116,7 +133,7 @@ pub async fn upload_with_fetch_options(
             .host_str()
             .ok_or_else(|| ClientError::BadUrl("titan URL has no host".into()))?;
         let port = url.port().unwrap_or(DEFAULT_PORT);
-        let mut tls = tofu_connect_inner(host, port, identity).await?;
+        let mut tls = tofu_connect_inner(host, port, identity, trust).await?;
         tls.write_all(request.as_bytes())
             .await
             .map_err(|e| ClientError::Io(e.to_string()))?;

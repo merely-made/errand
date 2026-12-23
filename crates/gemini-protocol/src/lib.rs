@@ -27,10 +27,10 @@ pub use titan::{DEFAULT_MAX_RESPONSE_BYTES, UploadOptions, upload_with_options};
 #[cfg(feature = "tls")]
 pub use client::{
     ClientIdentity, fetch, fetch_url_streaming, fetch_url_streaming_with_identity,
-    fetch_url_with_identity, tofu_connect,
+    fetch_url_streaming_with_trust, fetch_url_with_identity, tofu_connect, tofu_connect_with_trust,
 };
 #[cfg(feature = "tls")]
-pub use tofu::{InMemoryTofu, PermissiveTofu, TofuStore, set_trust_store};
+pub use tofu::{InMemoryTofu, PermissiveTofu, TofuStore, set_trust_store, trust_store};
 
 #[cfg(feature = "server")]
 pub use server::{Reply, ServerConfig, acceptor, serve};

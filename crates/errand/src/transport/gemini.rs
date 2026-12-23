@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use tokio::io::{AsyncRead, AsyncWrite};
 use url::Url;
 
@@ -7,11 +9,17 @@ pub(crate) async fn fetch(
     url: &Url,
     identity: Option<gemini_protocol::ClientIdentity<'_>>,
     options: &crate::FetchOptions,
+    trust: Option<Arc<dyn gemini_protocol::TofuStore>>,
 ) -> Result<Response, Error> {
-    let response =
-        gemini_protocol::client::fetch_url_with_options(url, identity, &native_options(options))
-            .await
-            .map_err(map_error)?;
+    let response = gemini_protocol::client::fetch_url_streaming_with_trust(
+        url,
+        identity,
+        &native_options(options),
+        trust,
+        |_, _| {},
+    )
+    .await
+    .map_err(map_error)?;
     Ok(into_errand_response(url, response))
 }
 

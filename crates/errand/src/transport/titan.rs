@@ -1,16 +1,23 @@
+use std::sync::Arc;
+
 use url::Url;
 
 use super::gemini::map_error;
 use crate::{Error, Response};
 
-pub(crate) async fn fetch(url: &Url, options: &crate::FetchOptions) -> Result<Response, Error> {
-    let response = gemini_protocol::titan::upload_with_fetch_options(
+pub(crate) async fn fetch(
+    url: &Url,
+    options: &crate::FetchOptions,
+    trust: Option<Arc<dyn gemini_protocol::TofuStore>>,
+) -> Result<Response, Error> {
+    let response = gemini_protocol::titan::upload_with_trust(
         url,
         &[],
         "",
         None,
         None,
         &super::gemini::native_options(options),
+        trust,
     )
     .await
     .map_err(map_error)?;

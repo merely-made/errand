@@ -45,7 +45,9 @@ TLS request: with none installed, a fetch, a titan upload or a `tofu_connect`
 is refused with an error naming `set_trust_store`, before any socket is
 opened. There is no default store. `InMemoryTofu` serves a session that needs
 no durability, and `PermissiveTofu` (accept-any) exists for a host that
-chooses it by name.
+chooses it by name. The installed store is one slot for the process;
+`fetch_url_streaming_with_trust`, `titan::upload_with_trust` and
+`tofu_connect_with_trust` take a store for a single call and leave it alone.
 
 ## Status classes stay apart
 

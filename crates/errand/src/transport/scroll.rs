@@ -1,12 +1,23 @@
+use std::sync::Arc;
+
 use url::Url;
 
 use crate::{Error, Response, Status};
 
-pub(crate) async fn fetch(url: &Url, options: &crate::FetchOptions) -> Result<Response, Error> {
-    let response =
-        scroll_protocol::fetch_with_options(url.as_str(), &[], false, &native_options(options))
-            .await
-            .map_err(map_error)?;
+pub(crate) async fn fetch(
+    url: &Url,
+    options: &crate::FetchOptions,
+    trust: Option<Arc<dyn gemini_protocol::TofuStore>>,
+) -> Result<Response, Error> {
+    let response = scroll_protocol::fetch_with_trust(
+        url.as_str(),
+        &[],
+        false,
+        &native_options(options),
+        trust,
+    )
+    .await
+    .map_err(map_error)?;
     Ok(into_errand_response(url, response))
 }
 

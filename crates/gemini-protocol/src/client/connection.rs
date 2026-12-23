@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use rustls::pki_types::ServerName;
 use tokio::net::TcpStream;
 use url::Url;
@@ -6,6 +8,7 @@ use super::{
     ClientError, ClientIdentity, DEFAULT_PORT, FetchOptions, MAX_REQUEST, Response, ResponseHead,
     exchange_streaming_with_options,
 };
+use crate::TofuStore;
 
 #[cfg(feature = "tls")]
 pub async fn fetch(url: &str) -> Result<Response, ClientError> {
@@ -85,9 +88,25 @@ pub async fn fetch_url_streaming_with_options<F>(
 where
     F: FnMut(&ResponseHead, &[u8]),
 {
+    fetch_url_streaming_with_trust(url, identity, options, None, on_chunk).await
+}
+
+/// Fetches against `trust` instead of the store `set_trust_store` installed.
+/// `None` uses the installed one.
+#[cfg(feature = "tls")]
+pub async fn fetch_url_streaming_with_trust<F>(
+    url: &Url,
+    identity: Option<ClientIdentity<'_>>,
+    options: &FetchOptions,
+    trust: Option<Arc<dyn TofuStore>>,
+    on_chunk: F,
+) -> Result<Response, ClientError>
+where
+    F: FnMut(&ResponseHead, &[u8]),
+{
     tokio::time::timeout(options.timeout, async {
         let (host, port) = request_target(url, options)?;
-        let mut stream = tofu_connect_inner(host, port, identity).await?;
+        let mut stream = tofu_connect_inner(host, port, identity, trust).await?;
         exchange_streaming_with_options(url, &mut stream, options, on_chunk).await
     })
     .await
@@ -102,7 +121,7 @@ pub async fn fetch_url_over(
 ) -> Result<Response, ClientError> {
     tokio::time::timeout(options.timeout, async {
         let (host, port) = request_target(url, options)?;
-        let mut stream = tofu_handshake(host, port, tcp, None, required_store()?).await?;
+        let mut stream = tofu_handshake(host, port, tcp, None, required_store(None)?).await?;
         exchange_streaming_with_options(url, &mut stream, options, |_, _| {}).await
     })
     .await
@@ -128,7 +147,18 @@ pub async fn tofu_connect(
     host: &str,
     port: u16,
 ) -> Result<tokio_rustls::client::TlsStream<TcpStream>, ClientError> {
-    tofu_connect_inner(host, port, None).await
+    tofu_connect_inner(host, port, None, None).await
+}
+
+/// `tofu_connect` against `trust` instead of the installed store. `None` uses
+/// the installed one.
+#[cfg(feature = "tls")]
+pub async fn tofu_connect_with_trust(
+    host: &str,
+    port: u16,
+    trust: Option<Arc<dyn TofuStore>>,
+) -> Result<tokio_rustls::client::TlsStream<TcpStream>, ClientError> {
+    tofu_connect_inner(host, port, None, trust).await
 }
 
 #[cfg(feature = "tls")]
@@ -136,8 +166,9 @@ pub(crate) async fn tofu_connect_inner(
     host: &str,
     port: u16,
     identity: Option<ClientIdentity<'_>>,
+    trust: Option<Arc<dyn TofuStore>>,
 ) -> Result<tokio_rustls::client::TlsStream<TcpStream>, ClientError> {
-    let store = required_store()?;
+    let store = required_store(trust)?;
     let tcp = TcpStream::connect((host, port))
         .await
         .map_err(|e| ClientError::Connect(format!("tcp {host}:{port}: {e}")))?;
@@ -145,10 +176,12 @@ pub(crate) async fn tofu_connect_inner(
 }
 
 #[cfg(feature = "tls")]
-fn required_store() -> Result<std::sync::Arc<dyn crate::TofuStore>, ClientError> {
+fn required_store(trust: Option<Arc<dyn TofuStore>>) -> Result<Arc<dyn TofuStore>, ClientError> {
     use crate::tofu;
 
-    tofu::trust_store().ok_or_else(|| ClientError::Connect(tofu::NO_TRUST_STORE.into()))
+    trust
+        .or_else(tofu::trust_store)
+        .ok_or_else(|| ClientError::Connect(tofu::NO_TRUST_STORE.into()))
 }
 
 #[cfg(feature = "tls")]
@@ -157,7 +190,7 @@ async fn tofu_handshake(
     port: u16,
     tcp: TcpStream,
     identity: Option<ClientIdentity<'_>>,
-    store: std::sync::Arc<dyn crate::TofuStore>,
+    store: Arc<dyn TofuStore>,
 ) -> Result<tokio_rustls::client::TlsStream<TcpStream>, ClientError> {
     use crate::{tls, tofu};
 

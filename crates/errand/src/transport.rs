@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 mod finger;
 mod gemini;
 mod gopher;
@@ -22,7 +24,7 @@ pub use titan::{
     upload_with_identity_and_options as titan_upload_with_identity_and_options,
     upload_with_options as titan_upload_with_options,
 };
-pub use gemini_protocol::{InMemoryTofu, PermissiveTofu, TofuStore, set_trust_store};
+pub use gemini_protocol::{InMemoryTofu, PermissiveTofu, TofuStore, set_trust_store, trust_store};
 pub use url::Url;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -251,14 +253,37 @@ pub async fn fetch_url_with_identity_and_options(
     identity: Option<GeminiClientIdentity<'_>>,
     options: &FetchOptions,
 ) -> Result<Response, Error> {
+    fetch_url_with_store(url, identity, options, None).await
+}
+
+/// Fetches with `trust` as the pin store for this call. The store
+/// `set_trust_store` installed is neither read nor changed.
+pub async fn fetch_url_with_trust(
+    url: &Url,
+    identity: Option<GeminiClientIdentity<'_>>,
+    options: &FetchOptions,
+    trust: Arc<dyn TofuStore>,
+) -> Result<Response, Error> {
+    fetch_url_with_store(url, identity, options, Some(trust)).await
+}
+
+async fn fetch_url_with_store(
+    url: &Url,
+    identity: Option<GeminiClientIdentity<'_>>,
+    options: &FetchOptions,
+    trust: Option<Arc<dyn TofuStore>>,
+) -> Result<Response, Error> {
     if identity.is_some() && Scheme::parse(url.scheme()) != Some(Scheme::Gemini) {
         return Err(Error::UnsupportedScheme(url.scheme().to_string()));
     }
     let started = std::time::Instant::now();
-    let result = tokio::time::timeout(options.timeout, fetch_url_inner(url, identity, options))
-        .await
-        .map_err(|_| Error::Timeout)
-        .and_then(|result| result);
+    let result = tokio::time::timeout(
+        options.timeout,
+        fetch_url_inner(url, identity, options, trust),
+    )
+    .await
+    .map_err(|_| Error::Timeout)
+    .and_then(|result| result);
     trace_fetch_result(url, started, &result);
     result
 }
@@ -304,16 +329,17 @@ async fn fetch_url_inner(
     url: &Url,
     identity: Option<GeminiClientIdentity<'_>>,
     options: &FetchOptions,
+    trust: Option<Arc<dyn TofuStore>>,
 ) -> Result<Response, Error> {
     match Scheme::parse(url.scheme()) {
-        Some(Scheme::Gemini) => gemini::fetch(url, identity, options).await,
+        Some(Scheme::Gemini) => gemini::fetch(url, identity, options, trust).await,
         Some(Scheme::Gopher) => gopher::fetch(url, options).await,
         Some(Scheme::Finger) => finger::fetch(url, options).await,
         Some(Scheme::Spartan) => spartan::fetch(url, options).await,
         Some(Scheme::Nex) => nex::fetch(url, options).await,
         Some(Scheme::Guppy) => guppy::fetch(url, options).await,
-        Some(Scheme::Titan) => titan::fetch(url, options).await,
-        Some(Scheme::Scroll) => scroll::fetch(url, options).await,
+        Some(Scheme::Titan) => titan::fetch(url, options, trust).await,
+        Some(Scheme::Scroll) => scroll::fetch(url, options, trust).await,
         None => Err(Error::UnsupportedScheme(url.scheme().to_string())),
     }
 }

@@ -20,4 +20,4 @@ pub use wire::{
 pub use client::{ClientError, FetchOptions, Response, exchange, exchange_with_options};
 
 #[cfg(feature = "tls")]
-pub use client::{fetch, fetch_with_options};
+pub use client::{fetch, fetch_with_options, fetch_with_trust};

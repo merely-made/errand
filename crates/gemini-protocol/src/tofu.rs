@@ -49,7 +49,8 @@ pub fn set_trust_store(store: Arc<dyn TofuStore>) {
     *TRUST_STORE.write().unwrap() = Some(store);
 }
 
-pub(crate) fn trust_store() -> Option<Arc<dyn TofuStore>> {
+/// The store `set_trust_store` installed, if any.
+pub fn trust_store() -> Option<Arc<dyn TofuStore>> {
     TRUST_STORE.read().unwrap().clone()
 }
 
