@@ -131,7 +131,16 @@ fn synthesise_gopher_url(type_char: char, host: &str, port: &str, selector: &str
     } else {
         format!(":{port}")
     };
-    format!("gopher://{host}{port_part}/{type_char}{selector}")
+    let mut url = format!("gopher://{host}{port_part}/{type_char}");
+    for char in selector.chars() {
+        match char {
+            '%' => url.push_str("%25"),
+            '?' => url.push_str("%3F"),
+            '#' => url.push_str("%23"),
+            char => url.push(char),
+        }
+    }
+    url
 }
 
 #[cfg(test)]
@@ -171,6 +180,15 @@ mod tests {
             Some("gopher://example.test:7070/1/sub")
         );
         assert_eq!(items[0].kind, GopherKind::Submenu);
+    }
+
+    #[test]
+    fn a_selector_keeps_the_marks_a_url_would_read_as_its_own() {
+        let items = parse(&line('0', "Odd", "/50%?a#b", "example.test", "70"));
+        assert_eq!(
+            items[0].url.as_deref(),
+            Some("gopher://example.test/0/50%25%3Fa%23b")
+        );
     }
 
     #[test]

@@ -1,3 +1,4 @@
+use percent_encoding::percent_decode_str;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use url::Url;
@@ -79,34 +80,8 @@ pub async fn fetch_with_options(
             .host_str()
             .ok_or_else(|| ClientError::BadUrl("gopher URL has no host".into()))?;
         let port = url.port().unwrap_or(DEFAULT_PORT);
-        let path = url.path().strip_prefix('/').unwrap_or(url.path());
-        let selector_len = path
-            .len()
-            .saturating_sub(path.chars().next().map_or(0, char::len_utf8));
-        if selector_len > options.max_request_bytes {
-            return Err(ClientError::Protocol(
-                "request exceeds configured limit".into(),
-            ));
-        }
-        let (item_type, selector) = split_path(&url);
-
-        let size = selector
-            .len()
-            .saturating_add(url.query().map_or(0, |q| q.len().saturating_add(1)))
-            .saturating_add(2);
-        if size > options.max_request_bytes {
-            return Err(ClientError::Protocol(
-                "request exceeds configured limit".into(),
-            ));
-        }
-        let mut request = selector;
-        if let Some(query) = url.query() {
-            request.push('\t');
-            request.push_str(query);
-        }
-        request.push_str("\r\n");
-
-        let body = exchange(&url, host, port, request.as_bytes(), options).await?;
+        let (item_type, request) = request_line(&url, options)?;
+        let body = exchange(&url, host, port, &request, options).await?;
         Ok(Response {
             mime: mime_for_item_type(item_type).to_string(),
             body,
@@ -116,6 +91,67 @@ pub async fn fetch_with_options(
     .map_err(|_| ClientError::Timeout)?
 }
 
+/// Reads `url` over a connection the caller already opened.
+pub async fn fetch_url_over<S>(
+    url: &Url,
+    mut stream: S,
+    options: &FetchOptions,
+) -> Result<Response, ClientError>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let (item_type, request) = request_line(url, options)?;
+    let exchange = send_and_read(&mut stream, &request, options);
+    let body = tokio::time::timeout(options.timeout, exchange)
+        .await
+        .map_err(|_| ClientError::Timeout)??;
+    Ok(Response {
+        mime: mime_for_item_type(item_type).to_string(),
+        body,
+    })
+}
+
+/// The item type, selector and search text of `url`, as the menu that linked it wrote them.
+fn parts(url: &Url) -> Result<(char, Vec<u8>, Vec<u8>), ClientError> {
+    let (item_type, selector) = split_path(url);
+    let mut selector: Vec<u8> = percent_decode_str(&selector).collect();
+    let mut search: Vec<u8> = percent_decode_str(url.query().unwrap_or("")).collect();
+    if url.query().is_some() && item_type != '7' {
+        selector.push(b'?');
+        selector.append(&mut search);
+    }
+    if selector
+        .iter()
+        .chain(&search)
+        .any(|byte| matches!(byte, b'\r' | b'\n' | 0))
+    {
+        return Err(ClientError::BadUrl(
+            "a gopher address cannot hold a line break".into(),
+        ));
+    }
+    Ok((item_type, selector, search))
+}
+
+fn request_line(url: &Url, options: &FetchOptions) -> Result<(char, Vec<u8>), ClientError> {
+    let (item_type, mut line, search) = parts(url)?;
+    if url.query().is_some() && item_type == '7' {
+        line.push(b'\t');
+        line.extend(search);
+    }
+    line.extend_from_slice(b"\r\n");
+    within_limit(line.len(), options)?;
+    Ok((item_type, line))
+}
+
+fn within_limit(size: usize, options: &FetchOptions) -> Result<(), ClientError> {
+    if size > options.max_request_bytes {
+        return Err(ClientError::Protocol(
+            "request exceeds configured limit".into(),
+        ));
+    }
+    Ok(())
+}
+
 async fn exchange(
     url: &Url,
     host: &str,
@@ -123,11 +159,6 @@ async fn exchange(
     request: &[u8],
     options: &FetchOptions,
 ) -> Result<Vec<u8>, ClientError> {
-    if request.len() > options.max_request_bytes {
-        return Err(ClientError::Protocol(
-            "request exceeds configured limit".into(),
-        ));
-    }
     if url.scheme() == "gophers" {
         #[cfg(feature = "tls")]
         {
@@ -222,35 +253,14 @@ pub async fn fetch_plus_with_options(
             .host_str()
             .ok_or_else(|| ClientError::BadUrl("gopher URL has no host".into()))?;
         let port = url.port().unwrap_or(DEFAULT_PORT);
-        let path = url.path().strip_prefix('/').unwrap_or(url.path());
-        let selector_len = path
-            .len()
-            .saturating_sub(path.chars().next().map_or(0, char::len_utf8));
-        if selector_len > options.max_request_bytes {
-            return Err(ClientError::Protocol(
-                "request exceeds configured limit".into(),
-            ));
-        }
-        let (_, selector) = split_path(&url);
-        let search = url.query().unwrap_or("");
-
-        let token_len = match &request {
-            PlusRequest::Item(Some(view)) => 1_usize.saturating_add(view.len()),
-            _ => 1,
-        };
-        let size = selector
-            .len()
-            .saturating_add(search.len())
-            .saturating_add(token_len)
-            .saturating_add(4);
-        if size > options.max_request_bytes {
-            return Err(ClientError::Protocol(
-                "request exceeds configured limit".into(),
-            ));
-        }
-        let token = request.token();
-        let line = format!("{selector}\t{search}\t{token}\r\n");
-        let (header, body) = plus_exchange(&url, host, port, line.as_bytes(), options).await?;
+        let (_, mut line, search) = parts(&url)?;
+        line.push(b'\t');
+        line.extend(search);
+        line.push(b'\t');
+        line.extend_from_slice(request.token().as_bytes());
+        line.extend_from_slice(b"\r\n");
+        within_limit(line.len(), options)?;
+        let (header, body) = plus_exchange(&url, host, port, &line, options).await?;
 
         if header == PlusHeader::Error {
             return Err(ClientError::PlusError(
@@ -294,11 +304,6 @@ async fn plus_exchange(
     request: &[u8],
     options: &FetchOptions,
 ) -> Result<(PlusHeader, Vec<u8>), ClientError> {
-    if request.len() > options.max_request_bytes {
-        return Err(ClientError::Protocol(
-            "request exceeds configured limit".into(),
-        ));
-    }
     if url.scheme() == "gophers" {
         #[cfg(feature = "tls")]
         {

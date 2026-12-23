@@ -13,11 +13,12 @@ readme = "README.md"
 
 [features]
 default = ["client"]
-client = ["dep:tokio", "dep:url", "tokio/time"]
+client = ["dep:percent-encoding", "dep:tokio", "dep:url", "tokio/time"]
 server = ["dep:tokio", "dep:log", "tokio/rt", "tokio/time", "tokio/macros"]
 tls = ["client", "dep:rustls", "dep:tokio-rustls"]
 
 [dependencies]
+percent-encoding = { version = "2.3", optional = true }
 url = { version = "2.5", optional = true }
 tokio = { version = "1", default-features = false, features = [
     "net",
