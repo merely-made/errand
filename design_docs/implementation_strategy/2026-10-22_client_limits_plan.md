@@ -1,5 +1,8 @@
 # Client receive limits
 
+**Status 2026-12-28.** Phase 13 is planned for Gemini Pelt. The earlier
+checks cover the combined transport and individual wire crates.
+
 **Status (2026-10-23):** phases 1 to 12 landed and qualified: routed clients,
 native Micron limits, browser receiving, and standalone DICT/FSP/Kepler/Text
 size and framing limits, native session operation deadlines, and Misfin sending
@@ -189,7 +192,44 @@ receipts. New receipt hashes must state their Git/native byte convention.
     Listener/actor policy, client deadlines, product repins and upload or
     interactive session drivers remain separately owned.
 
+13. **Gemini client selection for Pelt.** For Q6 in
+    `turnstone/design_docs/2026-08-03_turnstone_engine_adoption_plan.md`,
+    make the bounded Gemini read path independently selectable. Start
+    with a no-default-features consumer test against a local Gemini TLS
+    fixture. Keep the server in test dependencies. Use the same Gemini
+    implementation for that client and for `transport`.
+
+    In the [manifest](../../crates/errand/Cargo.toml) separate the Gemini
+    client from the aggregate. Gate [exports](../../crates/errand/src/lib.rs),
+    [scheme dispatch](../../crates/errand/src/transport.rs) and optional
+    protocol dependencies together. Audit the always available parse
+    modules too. Preserve existing aggregate defaults and independent
+    codec, client and server builds. Enabling a parser alone must not
+    enable network access.
+
+    Preserve response status, media metadata and exact bytes for
+    Gemtext and Markdown. Return redirects for host admission before
+    the next connection. Preserve input and certificate challenges,
+    caller trust state, byte limits, cancellation and the operation
+    deadline. Include [per-call trust](../../crates/errand/tests/per_call_trust.rs)
+    and [client limits](../../crates/errand/tests/client_limits.rs) in the
+    checks. Keep reader choice and external launch with the host.
+
+    **Done when** narrow and aggregate builds agree on the Gemini
+    fixtures, including a changed pin, exact limit, over-limit response
+    and stalled read. Show that the production Gemini feature graph
+    omits other protocol clients and server features. Test a non-Gemini
+    target with a listener counter at zero. Re-run the aggregate
+    transport tests and feature-off codec checks.
+
 ## Findings
+
+### 2026-12-28
+
+`transport` enables several clients together and `serve` includes it.
+[Gemini](../../crates/gemini-protocol/Cargo.toml) already separates the
+codec, client, TLS and server. The missing selection is in the Errand
+facade and its consumers.
 
 ### 2026-10-23
 
