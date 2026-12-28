@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn scheme_round_trips_and_ports() {
     assert_eq!(Scheme::parse("gemini"), Some(Scheme::Gemini));
+    #[cfg(feature = "transport")]
     assert_eq!(
         Scheme::parse("spartan").map(Scheme::default_port),
         Some(300)
@@ -10,6 +11,7 @@ fn scheme_round_trips_and_ports() {
     assert_eq!(Scheme::parse("https"), None);
 }
 
+#[cfg(feature = "transport")]
 #[test]
 fn new_schemes_round_trip() {
     assert_eq!(Scheme::parse("nex").map(Scheme::default_port), Some(1900));
@@ -56,6 +58,7 @@ async fn identity_fetch_refuses_non_gemini_before_transport() {
     ));
 }
 
+#[cfg(feature = "transport")]
 #[test]
 fn every_smolweb_scheme_is_recognized() {
     for s in [

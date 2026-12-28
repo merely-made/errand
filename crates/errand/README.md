@@ -27,6 +27,15 @@ leave: the protocols of the small web, with a small dependency cone.
 
 **Made with AI**
 
+## Build features
+
+The default `transport` includes all clients and parsers. With defaults off,
+`gemini` selects only the Gemini TLS client. Use `fetch_url_with_trust`
+to supply a profile's certificate pins per call. The host checks each
+redirect before calling again. For parser-only consumers, Gemtext remains
+available with all features off. Select `codecs` to retain the other
+`parse` modules without networking.
+
 ## Protocols
 
 `errand::fetch` routes by URL scheme and returns a normalized `Status`, the

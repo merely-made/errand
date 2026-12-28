@@ -12,12 +12,13 @@ is the write half of the same document space.
 This is not the reference implementation of Gemini, and it does not speak for
 the protocol's community.
 
-## Three layers, three costs
+## Build features
 
 | Layer | Feature | Pulls | What it gives you |
 |---|---|---|---|
 | gemtext | always on | nothing | the document grammar |
 | client | `client` | tokio, url | the exchange over *any* stream |
+| fetch, TOFU | `client-tls` | rustls, ring | Gemini reads with certificate pinning |
 | fetch, TOFU, titan | `tls` *(default)* | rustls, ring | the ordinary internet client |
 | serving | `server` *(off)* | rustls, log | accept TLS, answer requests |
 

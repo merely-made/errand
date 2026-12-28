@@ -1,6 +1,11 @@
+#[cfg(feature = "codecs")]
 pub mod feed;
 pub mod gemtext;
+#[cfg(feature = "codecs")]
 pub mod gopher;
+#[cfg(feature = "codecs")]
 pub mod nex;
+#[cfg(feature = "codecs")]
 pub mod scrolltext;
+#[cfg(feature = "codecs")]
 pub mod spartan;

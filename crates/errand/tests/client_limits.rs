@@ -1,3 +1,5 @@
+#![cfg(feature = "transport")]
+
 use errand::{Error, FetchOptions, Url};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

@@ -9,9 +9,9 @@ pub mod client;
 pub mod server;
 #[cfg(feature = "tls")]
 pub mod titan;
-#[cfg(feature = "tls")]
+#[cfg(feature = "client-tls")]
 mod tls;
-#[cfg(feature = "tls")]
+#[cfg(feature = "client-tls")]
 pub mod tofu;
 
 pub use gemtext::{GemLine, parse as parse_gemtext};
@@ -24,12 +24,12 @@ pub use client::{
 #[cfg(feature = "tls")]
 pub use titan::{DEFAULT_MAX_RESPONSE_BYTES, UploadOptions, upload_with_options};
 
-#[cfg(feature = "tls")]
+#[cfg(feature = "client-tls")]
 pub use client::{
     ClientIdentity, fetch, fetch_url_streaming, fetch_url_streaming_with_identity,
     fetch_url_streaming_with_trust, fetch_url_with_identity, tofu_connect, tofu_connect_with_trust,
 };
-#[cfg(feature = "tls")]
+#[cfg(feature = "client-tls")]
 pub use tofu::{InMemoryTofu, PermissiveTofu, TofuStore, set_trust_store, trust_store};
 
 #[cfg(feature = "server")]

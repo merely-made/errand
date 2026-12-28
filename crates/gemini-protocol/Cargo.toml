@@ -14,7 +14,8 @@ readme = "README.md"
 [features]
 default = ["tls"]
 client = ["dep:tokio", "dep:url", "tokio/time"]
-tls = ["client", "dep:rustls", "dep:tokio-rustls", "dep:ring"]
+tls = ["client-tls"]
+client-tls = ["client", "dep:rustls", "dep:tokio-rustls", "dep:ring"]
 server = ["tls", "dep:log", "tokio/rt", "tokio/time", "tokio/macros"]
 
 [dependencies]

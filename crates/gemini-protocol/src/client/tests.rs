@@ -1,10 +1,10 @@
 use super::*;
 
-#[cfg(feature = "tls")]
+#[cfg(feature = "client-tls")]
 #[derive(Debug)]
 struct AcceptAnyClient;
 
-#[cfg(feature = "tls")]
+#[cfg(feature = "client-tls")]
 impl rustls::server::danger::ClientCertVerifier for AcceptAnyClient {
     fn offer_client_auth(&self) -> bool {
         true
@@ -56,7 +56,7 @@ impl rustls::server::danger::ClientCertVerifier for AcceptAnyClient {
     }
 }
 
-#[cfg(feature = "tls")]
+#[cfg(feature = "client-tls")]
 #[tokio::test]
 async fn caller_identity_is_presented_in_the_tls_handshake() {
     use std::sync::Arc;

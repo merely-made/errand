@@ -1,4 +1,4 @@
-#![cfg(feature = "tls")]
+#![cfg(feature = "client-tls")]
 
 use std::sync::Arc;
 

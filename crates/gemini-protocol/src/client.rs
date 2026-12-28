@@ -1,11 +1,11 @@
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use url::Url;
 
-#[cfg(feature = "tls")]
+#[cfg(feature = "client-tls")]
 mod connection;
 #[cfg(feature = "tls")]
 pub(crate) use connection::tofu_connect_inner;
-#[cfg(feature = "tls")]
+#[cfg(feature = "client-tls")]
 pub use connection::{
     fetch, fetch_url, fetch_url_over, fetch_url_streaming, fetch_url_streaming_with_identity,
     fetch_url_streaming_with_options, fetch_url_streaming_with_trust, fetch_url_with_identity,
@@ -36,7 +36,7 @@ const MAX_REQUEST: usize = 1024;
 
 const MAX_RESPONSE_HEADER: usize = 1024;
 
-#[cfg(feature = "tls")]
+#[cfg(feature = "client-tls")]
 #[derive(Clone, Copy)]
 pub struct ClientIdentity<'a> {
     pub certificate_der: &'a [u8],

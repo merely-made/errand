@@ -10,18 +10,15 @@ use super::{
 };
 use crate::TofuStore;
 
-#[cfg(feature = "tls")]
 pub async fn fetch(url: &str) -> Result<Response, ClientError> {
     let url = Url::parse(url).map_err(|e| ClientError::BadUrl(e.to_string()))?;
     fetch_url(&url).await
 }
 
-#[cfg(feature = "tls")]
 pub async fn fetch_url(url: &Url) -> Result<Response, ClientError> {
     fetch_url_inner(url, None).await
 }
 
-#[cfg(feature = "tls")]
 pub async fn fetch_url_streaming<F>(url: &Url, on_chunk: F) -> Result<Response, ClientError>
 where
     F: FnMut(&ResponseHead, &[u8]),
@@ -29,7 +26,6 @@ where
     fetch_url_streaming_inner(url, None, on_chunk).await
 }
 
-#[cfg(feature = "tls")]
 pub async fn fetch_url_with_identity(
     url: &Url,
     identity: ClientIdentity<'_>,
@@ -37,7 +33,6 @@ pub async fn fetch_url_with_identity(
     fetch_url_inner(url, Some(identity)).await
 }
 
-#[cfg(feature = "tls")]
 pub async fn fetch_url_streaming_with_identity<F>(
     url: &Url,
     identity: ClientIdentity<'_>,
@@ -49,7 +44,6 @@ where
     fetch_url_streaming_inner(url, Some(identity), on_chunk).await
 }
 
-#[cfg(feature = "tls")]
 async fn fetch_url_inner(
     url: &Url,
     identity: Option<ClientIdentity<'_>>,
@@ -57,7 +51,6 @@ async fn fetch_url_inner(
     fetch_url_streaming_inner(url, identity, |_, _| {}).await
 }
 
-#[cfg(feature = "tls")]
 async fn fetch_url_streaming_inner<F>(
     url: &Url,
     identity: Option<ClientIdentity<'_>>,
@@ -69,7 +62,6 @@ where
     fetch_url_streaming_with_options(url, identity, &FetchOptions::default(), on_chunk).await
 }
 
-#[cfg(feature = "tls")]
 pub async fn fetch_url_with_options(
     url: &Url,
     identity: Option<ClientIdentity<'_>>,
@@ -78,7 +70,6 @@ pub async fn fetch_url_with_options(
     fetch_url_streaming_with_options(url, identity, options, |_, _| {}).await
 }
 
-#[cfg(feature = "tls")]
 pub async fn fetch_url_streaming_with_options<F>(
     url: &Url,
     identity: Option<ClientIdentity<'_>>,
@@ -93,7 +84,6 @@ where
 
 /// Fetches against `trust` instead of the store `set_trust_store` installed.
 /// `None` uses the installed one.
-#[cfg(feature = "tls")]
 pub async fn fetch_url_streaming_with_trust<F>(
     url: &Url,
     identity: Option<ClientIdentity<'_>>,
@@ -113,7 +103,6 @@ where
     .map_err(|_| ClientError::Timeout)?
 }
 
-#[cfg(feature = "tls")]
 pub async fn fetch_url_over(
     url: &Url,
     tcp: TcpStream,
@@ -128,7 +117,6 @@ pub async fn fetch_url_over(
     .map_err(|_| ClientError::Timeout)?
 }
 
-#[cfg(feature = "tls")]
 fn request_target<'a>(url: &'a Url, options: &FetchOptions) -> Result<(&'a str, u16), ClientError> {
     let max = options.max_request_bytes.min(MAX_REQUEST);
     if url.as_str().len().saturating_add(2) > max {
@@ -142,7 +130,6 @@ fn request_target<'a>(url: &'a Url, options: &FetchOptions) -> Result<(&'a str, 
     Ok((host, url.port().unwrap_or(DEFAULT_PORT)))
 }
 
-#[cfg(feature = "tls")]
 pub async fn tofu_connect(
     host: &str,
     port: u16,
@@ -152,7 +139,6 @@ pub async fn tofu_connect(
 
 /// `tofu_connect` against `trust` instead of the installed store. `None` uses
 /// the installed one.
-#[cfg(feature = "tls")]
 pub async fn tofu_connect_with_trust(
     host: &str,
     port: u16,
@@ -161,7 +147,6 @@ pub async fn tofu_connect_with_trust(
     tofu_connect_inner(host, port, None, trust).await
 }
 
-#[cfg(feature = "tls")]
 pub(crate) async fn tofu_connect_inner(
     host: &str,
     port: u16,
@@ -175,7 +160,6 @@ pub(crate) async fn tofu_connect_inner(
     tofu_handshake(host, port, tcp, identity, store).await
 }
 
-#[cfg(feature = "tls")]
 fn required_store(trust: Option<Arc<dyn TofuStore>>) -> Result<Arc<dyn TofuStore>, ClientError> {
     use crate::tofu;
 
@@ -184,7 +168,6 @@ fn required_store(trust: Option<Arc<dyn TofuStore>>) -> Result<Arc<dyn TofuStore
         .ok_or_else(|| ClientError::Connect(tofu::NO_TRUST_STORE.into()))
 }
 
-#[cfg(feature = "tls")]
 async fn tofu_handshake(
     host: &str,
     port: u16,

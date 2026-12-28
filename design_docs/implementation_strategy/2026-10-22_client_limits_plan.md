@@ -1,7 +1,7 @@
 # Client receive limits
 
-**Status 2026-12-28.** Phase 13 is planned for Gemini Pelt. The earlier
-checks cover the combined transport and individual wire crates.
+**Status 2026-12-28.** Phase 13 adds a standalone Gemini client for Pelt.
+The narrow and combined clients pass their local TLS checks.
 
 **Status (2026-10-23):** phases 1 to 12 landed and qualified: routed clients,
 native Micron limits, browser receiving, and standalone DICT/FSP/Kepler/Text
@@ -194,18 +194,15 @@ receipts. New receipt hashes must state their Git/native byte convention.
 
 13. **Gemini client selection for Pelt.** For Q6 in
     `turnstone/design_docs/2026-08-03_turnstone_engine_adoption_plan.md`,
-    make the bounded Gemini read path independently selectable. Start
-    with a no-default-features consumer test against a local Gemini TLS
-    fixture. Keep the server in test dependencies. Use the same Gemini
-    implementation for that client and for `transport`.
+    select the same bounded Gemini client alone or through `transport`.
+    Keep the local TLS fixture server in test dependencies.
 
     In the [manifest](../../crates/errand/Cargo.toml) separate the Gemini
     client from the aggregate. Gate [exports](../../crates/errand/src/lib.rs),
     [scheme dispatch](../../crates/errand/src/transport.rs) and optional
-    protocol dependencies together. Audit the always available parse
-    modules too. Preserve existing aggregate defaults and independent
-    codec, client and server builds. Enabling a parser alone must not
-    enable network access.
+    protocol dependencies together. Preserve existing aggregate defaults
+    and independent codec, client and server builds. Enabling a parser
+    alone must not enable network access.
 
     Preserve response status, media metadata and exact bytes for
     Gemtext and Markdown. Return redirects for host admission before
@@ -226,10 +223,14 @@ receipts. New receipt hashes must state their Git/native byte convention.
 
 ### 2026-12-28
 
-`transport` enables several clients together and `serve` includes it.
-[Gemini](../../crates/gemini-protocol/Cargo.toml) already separates the
-codec, client, TLS and server. The missing selection is in the Errand
-facade and its consumers.
+[Gemini](../../crates/gemini-protocol/Cargo.toml) bundled Titan with TLS.
+The new `client-tls` feature omits upload. Default `tls` still includes it.
+Gemtext stays available with all features off. Other parse modules now
+require `codecs`, included in the default `transport` selection.
+Run `cargo test -p errand --no-default-features --features gemini`
+and `cargo test -p errand` to compare the client with the aggregate.
+The TLS fixture covers metadata, bytes, redirects and per-call trust.
+The browser counts connections and decides whether to follow a redirect.
 
 ### 2026-10-23
 
@@ -406,6 +407,9 @@ facade and its consumers.
   smolweb. Existing explicit Submit guards must remain effective at every hop.
 
 ## Progress
+
+- 2026-12-28. Added `gemini` and shared [TLS fixtures](../../crates/errand/tests/per_call_trust.rs)
+  for narrow and aggregate builds. The host admits redirects and owns pins.
 
 - 2026-10-31: Knot adopted this cohort. Its Gemini and Spartan listeners pin
   Errand `897fb963`, and Knot's small-web authoring plan records the slice as

@@ -1,30 +1,43 @@
 use std::sync::Arc;
 
+#[cfg(feature = "transport")]
 mod finger;
 mod gemini;
+#[cfg(feature = "transport")]
 mod gopher;
+#[cfg(feature = "transport")]
 mod guppy;
+#[cfg(feature = "transport")]
 mod misfin;
+#[cfg(feature = "transport")]
 mod nex;
+#[cfg(feature = "transport")]
 mod scroll;
+#[cfg(feature = "transport")]
 mod spartan;
+#[cfg(feature = "transport")]
 mod titan;
 
+#[cfg(feature = "transport")]
 pub use ::misfin::SendReceipt as MisfinSendReceipt;
 pub use gemini::exchange as gemini_exchange;
 pub use gemini_protocol::ClientIdentity as GeminiClientIdentity;
+pub use gemini_protocol::{InMemoryTofu, PermissiveTofu, TofuStore, set_trust_store, trust_store};
+#[cfg(feature = "transport")]
 pub use misfin::{
     ClientIdentity, MISFIN_PORT, SendOptions as MisfinSendOptions, send as misfin_send,
     send_with_options as misfin_send_with_options,
 };
+#[cfg(feature = "transport")]
 pub use scroll::{fetch_with as scroll_fetch, fetch_with_options as scroll_fetch_with_options};
+#[cfg(feature = "transport")]
 pub use spartan::{submit as spartan_submit, submit_with_options as spartan_submit_with_options};
+#[cfg(feature = "transport")]
 pub use titan::{
     upload as titan_upload, upload_with_identity as titan_upload_with_identity,
     upload_with_identity_and_options as titan_upload_with_identity_and_options,
     upload_with_options as titan_upload_with_options,
 };
-pub use gemini_protocol::{InMemoryTofu, PermissiveTofu, TofuStore, set_trust_store, trust_store};
 pub use url::Url;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,12 +61,19 @@ impl Default for FetchOptions {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scheme {
     Gemini,
+    #[cfg(feature = "transport")]
     Gopher,
+    #[cfg(feature = "transport")]
     Finger,
+    #[cfg(feature = "transport")]
     Spartan,
+    #[cfg(feature = "transport")]
     Nex,
+    #[cfg(feature = "transport")]
     Guppy,
+    #[cfg(feature = "transport")]
     Titan,
+    #[cfg(feature = "transport")]
     Scroll,
 }
 
@@ -61,12 +81,19 @@ impl Scheme {
     pub fn default_port(self) -> u16 {
         match self {
             Scheme::Gemini => 1965,
+            #[cfg(feature = "transport")]
             Scheme::Gopher => 70,
+            #[cfg(feature = "transport")]
             Scheme::Finger => 79,
+            #[cfg(feature = "transport")]
             Scheme::Spartan => 300,
+            #[cfg(feature = "transport")]
             Scheme::Nex => 1900,
+            #[cfg(feature = "transport")]
             Scheme::Guppy => 6775,
+            #[cfg(feature = "transport")]
             Scheme::Titan => 1965,
+            #[cfg(feature = "transport")]
             Scheme::Scroll => 5699,
         }
     }
@@ -74,12 +101,19 @@ impl Scheme {
     pub fn parse(scheme: &str) -> Option<Scheme> {
         match scheme {
             "gemini" => Some(Scheme::Gemini),
+            #[cfg(feature = "transport")]
             "gopher" => Some(Scheme::Gopher),
+            #[cfg(feature = "transport")]
             "finger" => Some(Scheme::Finger),
+            #[cfg(feature = "transport")]
             "spartan" => Some(Scheme::Spartan),
+            #[cfg(feature = "transport")]
             "nex" => Some(Scheme::Nex),
+            #[cfg(feature = "transport")]
             "guppy" => Some(Scheme::Guppy),
+            #[cfg(feature = "transport")]
             "titan" => Some(Scheme::Titan),
+            #[cfg(feature = "transport")]
             "scroll" => Some(Scheme::Scroll),
             _ => None,
         }
@@ -122,7 +156,10 @@ pub enum Error {
     Io(String),
     Protocol(String),
     Timeout,
-    MisfinSendTimeout { receipt: Option<MisfinSendReceipt> },
+    #[cfg(feature = "transport")]
+    MisfinSendTimeout {
+        receipt: Option<MisfinSendReceipt>,
+    },
     CertificateChanged {
         host: String,
         pinned: String,
@@ -139,9 +176,11 @@ impl std::fmt::Display for Error {
             Error::Io(s) => write!(f, "io: {s}"),
             Error::Protocol(s) => write!(f, "protocol: {s}"),
             Error::Timeout => write!(f, "fetch timed out"),
+            #[cfg(feature = "transport")]
             Error::MisfinSendTimeout { receipt: Some(_) } => {
                 write!(f, "misfin send timed out after acknowledgment")
             }
+            #[cfg(feature = "transport")]
             Error::MisfinSendTimeout { receipt: None } => {
                 write!(f, "misfin send timed out; delivery outcome unknown")
             }
@@ -333,12 +372,19 @@ async fn fetch_url_inner(
 ) -> Result<Response, Error> {
     match Scheme::parse(url.scheme()) {
         Some(Scheme::Gemini) => gemini::fetch(url, identity, options, trust).await,
+        #[cfg(feature = "transport")]
         Some(Scheme::Gopher) => gopher::fetch(url, options).await,
+        #[cfg(feature = "transport")]
         Some(Scheme::Finger) => finger::fetch(url, options).await,
+        #[cfg(feature = "transport")]
         Some(Scheme::Spartan) => spartan::fetch(url, options).await,
+        #[cfg(feature = "transport")]
         Some(Scheme::Nex) => nex::fetch(url, options).await,
+        #[cfg(feature = "transport")]
         Some(Scheme::Guppy) => guppy::fetch(url, options).await,
+        #[cfg(feature = "transport")]
         Some(Scheme::Titan) => titan::fetch(url, options, trust).await,
+        #[cfg(feature = "transport")]
         Some(Scheme::Scroll) => scroll::fetch(url, options, trust).await,
         None => Err(Error::UnsupportedScheme(url.scheme().to_string())),
     }
