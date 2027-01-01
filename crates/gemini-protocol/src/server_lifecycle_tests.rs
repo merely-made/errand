@@ -66,6 +66,7 @@ impl ServerCertVerifier for AcceptAnyServer {
         vec![
             SignatureScheme::ED25519,
             SignatureScheme::ECDSA_NISTP256_SHA256,
+            SignatureScheme::ECDSA_NISTP384_SHA384,
         ]
     }
 }
@@ -282,7 +283,10 @@ async fn shutdown_drains_admitted_native_gemini_reply() {
         },
     ));
     let client = tokio::spawn(raw_exchange(address, "/drain"));
-    entered_rx.await.unwrap();
+    timeout(Duration::from_secs(3), entered_rx)
+        .await
+        .expect("the client must reach the handler before shutdown")
+        .unwrap();
     stop_tx.send(()).unwrap();
     finish_tx.send(()).unwrap();
     assert_eq!(client.await.unwrap(), b"20 text/plain\r\nready");
